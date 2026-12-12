@@ -115,7 +115,7 @@ export function bydropConfirm(options: {
 }
 
 // Legacy exports for backward compatibility during transition
-export const BubblyDialogVariant = BydropDialogVariant;
+export type BubblyDialogVariant = BydropDialogVariant;
 export function bubblyAlert(...args: Parameters<typeof bydropAlert>) {
   return bydropAlert(...args);
 }

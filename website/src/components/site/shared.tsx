@@ -1149,8 +1149,7 @@ export function SiteFooter() {
       <div className="relative mx-auto mt-14 max-w-6xl border-t border-border pt-6">
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
           <p>
-            © {new Date().getFullYear()} Bydrop. Built with passion and TypeScript by{" }
-            {DEVELOPER_NAME}.
+            © {new Date().getFullYear()} Bydrop. Built with passion and TypeScript by {DEVELOPER_NAME}.
           </p>
           <p className="font-mono text-[10px] tracking-[0.2em] uppercase text-muted-foreground/60">
             {APP_VERSION} · {PACKAGE_ID} · Open Source
