@@ -14,6 +14,8 @@ import {
     TextInput,
     ActivityIndicator,
     Platform,
+    Modal,
+    KeyboardAvoidingView,
 } from "react-native";
 import { BubblyAlert } from "../../components/BubblyAlert";
 import { useRouter } from "expo-router";
@@ -25,14 +27,25 @@ import BackButton from "../../components/BackButton";
 import Avatar from "../../components/Avatar";
 import { colors, radius, spacingX, spacingY } from "../../constants/theme";
 import { scale, verticalScale } from "../../utils/styling";
-import { getStarredMessages, toggleStarMessage, isSocketConnected, onSocketConnectionChange } from "../../socket/socketEvents";
+import {
+    getSavedMessages,
+    getStarredMessages,
+    saveMessage,
+    toggleStarMessage,
+    isSocketConnected,
+    onSocketConnectionChange,
+} from "../../socket/socketEvents";
 import { formatRichPreviewText } from "../../utils/featureStorage";
 import { hapticTap } from "../../utils/haptics";
+import { useAuth } from "../../contexts/authContext";
+import { decryptMessagePayload, getOrCreateConversationKey } from "../../utils/e2ee";
+import { downloadAndDecryptE2EEFile } from "../../services/imageService";
 import moment from "moment";
 
 interface StarredItem {
     _id?: string;
     savedId?: string;
+    note?: string;
     conversationId: string;
     savedAt?: string;
     createdAt?: string;
@@ -96,39 +109,115 @@ interface StarredItem {
 
 const StarredMessagesScreen = () => {
     const router = useRouter();
+    const { user: currentUser } = useAuth();
     const [starredList, setStarredList] = useState<StarredItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
     const [isSearching, setIsSearching] = useState(false);
+    const [editingNoteItem, setEditingNoteItem] = useState<StarredItem | null>(null);
+    const [noteDraft, setNoteDraft] = useState("");
+    const [savingNote, setSavingNote] = useState(false);
 
     useEffect(() => {
         let fetched = false;
         const timer = setTimeout(() => setLoading(false), 6000);
-        const handler = (res: any) => {
+        const handler = async (res: any) => {
             fetched = true;
             clearTimeout(timer);
             setLoading(false);
             if (res?.success && Array.isArray(res.data)) {
-                setStarredList(res.data);
+                const rawItems: StarredItem[] = res.data;
+                if (!currentUser?.id) {
+                    setStarredList(rawItems);
+                    return;
+                }
+                const resolved = await Promise.all(
+                    rawItems.map(async (item: any) => {
+                        const msg = item.message || item.messageId;
+                        if (!msg?.isEncrypted || !msg?.e2ee) return item;
+                        try {
+                            const convKey = await getOrCreateConversationKey(
+                                item.conversationId,
+                                currentUser.id!,
+                                item.conversation?.participants || []
+                            );
+                            if (!convKey) return item;
+                            const plain = decryptMessagePayload(msg.e2ee, convKey);
+                            if (!plain) return item;
+                            let resolvedAttachment = plain.attachement ?? msg.attachement;
+                            let resolvedMeta = plain.attachmentMeta ?? msg.attachmentMeta;
+                            if (resolvedMeta?.url && resolvedMeta?.fileKey && resolvedMeta?.fileNonce) {
+                                const localUri = await downloadAndDecryptE2EEFile(
+                                    resolvedMeta.url,
+                                    resolvedMeta.fileKey,
+                                    resolvedMeta.fileNonce,
+                                    resolvedMeta.mimeType || "application/octet-stream"
+                                ).catch(() => null);
+                                if (localUri) {
+                                    resolvedAttachment = localUri;
+                                    resolvedMeta = { ...resolvedMeta, url: localUri };
+                                }
+                            }
+                            const decryptedMsg = {
+                                ...msg,
+                                content: plain.content ?? msg.content,
+                                type: plain.type ?? msg.type,
+                                attachement: resolvedAttachment,
+                                attachmentMeta: resolvedMeta,
+                                voiceUrl: plain.voiceUrl ?? msg.voiceUrl,
+                                voiceDuration: plain.voiceDuration ?? msg.voiceDuration,
+                            };
+                            return item.message ? { ...item, message: decryptedMsg } : { ...item, messageId: decryptedMsg };
+                        } catch {
+                            return item;
+                        }
+                    })
+                );
+                setStarredList(resolved);
             }
         };
 
+        const notesMap = new Map<string, string>();
+        const savedNotesHandler = (res: any) => {
+            if (!res?.success || !Array.isArray(res.data)) return;
+            for (const entry of res.data) {
+                const mid = String(entry?.messageId?._id || entry?.messageId?.id || entry?.messageId || "");
+                if (mid && typeof entry.note === "string") {
+                    notesMap.set(mid, entry.note);
+                }
+            }
+            setStarredList((prev) =>
+                prev.map((it) => {
+                    const m = it.message || it.messageId;
+                    const mid = String(m?.id || m?._id || "");
+                    if (mid && notesMap.has(mid) && !it.note) {
+                        return { ...it, note: notesMap.get(mid) };
+                    }
+                    return it;
+                })
+            );
+        };
+
         getStarredMessages(handler);
+        getSavedMessages(savedNotesHandler);
         const unsubConn = onSocketConnectionChange((connected) => {
             if (connected && !fetched) {
                 getStarredMessages({ page: 1, limit: 50 });
+                getSavedMessages({});
             }
         });
         if (isSocketConnected()) {
             getStarredMessages({ page: 1, limit: 50 });
+            getSavedMessages({});
         }
 
         return () => {
             clearTimeout(timer);
             unsubConn();
             getStarredMessages(handler, true);
+            getSavedMessages(savedNotesHandler, true);
         };
-    }, []);
+    }, [currentUser?.id]);
 
     const handleUnstar = useCallback((item: StarredItem) => {
         const msg = item.message || item.messageId;
@@ -156,7 +245,7 @@ const StarredMessagesScreen = () => {
                 },
             ]
         );
-    }, []);
+    }, [currentUser?.id]);
 
     const handleJumpToChat = useCallback((item: StarredItem) => {
         if (!item.conversationId) return;
@@ -182,6 +271,61 @@ const StarredMessagesScreen = () => {
         });
     }, [router]);
 
+    const handleOpenNoteEditor = useCallback((item: StarredItem) => {
+        hapticTap("light");
+        setEditingNoteItem(item);
+        setNoteDraft(item.note || "");
+    }, []);
+
+    const handleSaveNote = useCallback(() => {
+        if (!editingNoteItem || savingNote) return;
+        const msg = editingNoteItem.message || editingNoteItem.messageId;
+        const msgId = msg?.id || msg?._id;
+        if (!msgId) return;
+
+        if (!isSocketConnected()) {
+            hapticTap("error");
+            BubblyAlert.alert("Offline", "Reconnect to save your personal note.");
+            return;
+        }
+
+        const cleaned = noteDraft.trim().slice(0, 200);
+        setSavingNote(true);
+        let settled = false;
+        const ackTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            saveMessage(onSavedAck, true);
+            setSavingNote(false);
+        }, 6000);
+
+        const onSavedAck = (res: any) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(ackTimer);
+            saveMessage(onSavedAck, true);
+            setSavingNote(false);
+            if (res?.success) {
+                const savedNote = typeof res.data?.note === "string" ? res.data.note : cleaned;
+                setStarredList((prev) =>
+                    prev.map((it) => {
+                        const m = it.message || it.messageId;
+                        const id = m?.id || m?._id;
+                        return id === msgId ? { ...it, note: savedNote } : it;
+                    })
+                );
+                hapticTap("success");
+                setEditingNoteItem(null);
+            } else {
+                hapticTap("error");
+                BubblyAlert.alert("Note Error", res?.msg || "Could not save personal note.");
+            }
+        };
+
+        saveMessage(onSavedAck);
+        saveMessage({ messageId: String(msgId), save: true, note: cleaned });
+    }, [editingNoteItem, noteDraft, savingNote]);
+
     const filteredList = useMemo(() => {
         if (!searchQuery.trim()) return starredList;
         const q = searchQuery.toLowerCase().trim();
@@ -191,7 +335,8 @@ const StarredMessagesScreen = () => {
             const contentMatch = msg?.content?.toLowerCase().includes(q);
             const senderMatch = sender?.name?.toLowerCase().includes(q);
             const fileNameMatch = msg?.attachmentMeta?.name?.toLowerCase().includes(q);
-            return contentMatch || senderMatch || fileNameMatch;
+            const noteMatch = item.note?.toLowerCase().includes(q);
+            return contentMatch || senderMatch || fileNameMatch || noteMatch;
         });
     }, [starredList, searchQuery]);
 
@@ -274,15 +419,39 @@ const StarredMessagesScreen = () => {
                     </Typo>
                 )}
 
+                {!!item.note && (
+                    <View style={styles.noteBadge}>
+                        <Icons.NotePencil size={13} color={colors.primaryDark} weight="fill" />
+                        <Typo size={12} fontWeight="600" color={colors.neutral800} style={{ flex: 1 }}>
+                            {item.note}
+                        </Typo>
+                    </View>
+                )}
+
                 <View style={styles.jumpRow}>
-                    <Typo size={11.5} fontWeight="600" color={colors.primaryDark}>
-                        Jump to conversation
-                    </Typo>
-                    <Icons.CaretRight size={verticalScale(12)} color={colors.primaryDark} weight="bold" />
+                    <TouchableOpacity
+                        style={styles.noteEditPill}
+                        onPress={(e) => {
+                            e?.stopPropagation?.();
+                            handleOpenNoteEditor(item);
+                        }}
+                        activeOpacity={0.75}
+                    >
+                        <Icons.PencilSimple size={12} color={colors.primaryDark} weight="bold" />
+                        <Typo size={11} fontWeight="700" color={colors.primaryDark}>
+                            {item.note ? "Edit Note" : "Add / Edit Note"}
+                        </Typo>
+                    </TouchableOpacity>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: scale(3) }}>
+                        <Typo size={11.5} fontWeight="600" color={colors.primaryDark}>
+                            Jump to conversation
+                        </Typo>
+                        <Icons.CaretRight size={verticalScale(12)} color={colors.primaryDark} weight="bold" />
+                    </View>
                 </View>
             </TouchableOpacity>
         );
-    }, [handleJumpToChat, handleUnstar]);
+    }, [handleJumpToChat, handleUnstar, handleOpenNoteEditor]);
 
     return (
         <ScreenWrapper backgroundColor={colors.white} style={{ backgroundColor: colors.white }}>
@@ -357,6 +526,70 @@ const StarredMessagesScreen = () => {
                 />
             )}
             </View>
+
+            {/* ── Personal Note Modal ── */}
+            <Modal
+                visible={!!editingNoteItem}
+                transparent
+                animationType="fade"
+                onRequestClose={() => !savingNote && setEditingNoteItem(null)}
+            >
+                <KeyboardAvoidingView
+                    style={styles.noteBackdrop}
+                    behavior={Platform.OS === "ios" ? "padding" : undefined}
+                >
+                    <View style={styles.noteCard}>
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                            <Typo size={16} fontWeight="800" color={colors.neutral900}>
+                                Personal Note
+                            </Typo>
+                            <TouchableOpacity onPress={() => !savingNote && setEditingNoteItem(null)}>
+                                <Icons.X size={18} color={colors.neutral600} weight="bold" />
+                            </TouchableOpacity>
+                        </View>
+                        <Typo size={11.5} color={colors.neutral500}>
+                            Private reminder attached to this saved message (only visible to you, max 200 chars).
+                        </Typo>
+                        <TextInput
+                            style={styles.noteInput}
+                            placeholder="Add a reminder or context..."
+                            placeholderTextColor={colors.neutral400}
+                            value={noteDraft}
+                            onChangeText={setNoteDraft}
+                            multiline
+                            maxLength={200}
+                            autoFocus
+                        />
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                            <Typo size={11} color={colors.neutral400}>
+                                {noteDraft.length}/200
+                            </Typo>
+                            <View style={{ flexDirection: "row", gap: scale(8) }}>
+                                {editingNoteItem?.note ? (
+                                    <TouchableOpacity
+                                        style={styles.noteCancelBtn}
+                                        onPress={() => setNoteDraft("")}
+                                        disabled={savingNote}
+                                    >
+                                        <Typo size={12.5} fontWeight="700" color={colors.rose}>Clear</Typo>
+                                    </TouchableOpacity>
+                                ) : null}
+                                <TouchableOpacity
+                                    style={styles.noteSaveBtn}
+                                    onPress={handleSaveNote}
+                                    disabled={savingNote}
+                                >
+                                    {savingNote ? (
+                                        <ActivityIndicator size="small" color={colors.black} />
+                                    ) : (
+                                        <Typo size={12.5} fontWeight="800" color={colors.black}>Save Note</Typo>
+                                    )}
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
         </ScreenWrapper>
     );
 };
@@ -499,11 +732,68 @@ const styles = StyleSheet.create({
     jumpRow: {
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "flex-end",
-        gap: scale(3),
+        justifyContent: "space-between",
+        gap: scale(6),
         marginTop: spacingY._7,
         paddingTop: spacingY._7,
         borderTopWidth: 1,
         borderTopColor: colors.neutral100,
+    },
+    noteBadge: {
+        flexDirection: "row",
+        alignItems: "flex-start",
+        gap: scale(6),
+        backgroundColor: colors.primaryLight,
+        borderRadius: radius._10,
+        paddingHorizontal: scale(10),
+        paddingVertical: verticalScale(6),
+        marginTop: spacingY._5,
+    },
+    noteEditPill: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: scale(4),
+        backgroundColor: colors.neutral100,
+        paddingHorizontal: scale(9),
+        paddingVertical: verticalScale(4),
+        borderRadius: radius.full,
+    },
+    noteBackdrop: {
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.55)",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: spacingX._20,
+    },
+    noteCard: {
+        width: "100%",
+        maxWidth: scale(340),
+        backgroundColor: colors.white,
+        borderRadius: radius._20,
+        padding: spacingX._20,
+        gap: spacingY._10,
+    },
+    noteInput: {
+        minHeight: verticalScale(82),
+        backgroundColor: colors.neutral50,
+        borderWidth: 1,
+        borderColor: colors.neutral200,
+        borderRadius: radius._12,
+        padding: scale(12),
+        fontSize: scale(13.5),
+        color: colors.neutral900,
+        textAlignVertical: "top",
+    },
+    noteCancelBtn: {
+        paddingHorizontal: scale(12),
+        paddingVertical: verticalScale(8),
+        borderRadius: radius.full,
+        backgroundColor: "#fff1f2",
+    },
+    noteSaveBtn: {
+        paddingHorizontal: scale(16),
+        paddingVertical: verticalScale(8),
+        borderRadius: radius.full,
+        backgroundColor: colors.primary,
     },
 });

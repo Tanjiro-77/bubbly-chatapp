@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { RtcTokenBuilder, RtcRole } from "agora-token";
 import { isValidObjectId } from "mongoose";
 import Call from "../modals/Call";
+import Conversation from "../modals/Conversation";
+import { areBlocked } from "../utils/permissions";
 import { getIO } from "../socket/io";
 import { acceptCallById, rejectCallById } from "../socket/callEvents";
 import { getAgoraServerConfig, getAgoraUid } from "../utils/agora";
@@ -74,6 +76,24 @@ export const generateAgoraToken = async (req: Request, res: Response) => {
             });
         }
 
+        // Verify active conversation membership and absence of blocks
+        const isConvMember = await Conversation.exists({
+            _id: call.conversationId,
+            participants: userId,
+        });
+        if (!isConvMember) {
+            return res.status(403).json({
+                success: false,
+                msg: "Not a member of this conversation",
+            });
+        }
+        if (await areBlocked(call.callerId.toString(), call.calleeId.toString())) {
+            return res.status(403).json({
+                success: false,
+                msg: "Call is unavailable due to user privacy settings",
+            });
+        }
+
         // IMPORTANT:
         // Always derive the Agora channel from the actual Call document.
         // Do NOT trust a channelName sent by the client.
@@ -82,7 +102,8 @@ export const generateAgoraToken = async (req: Request, res: Response) => {
         // Generate a stable numeric Agora UID from the user's MongoDB ID.
         const uid = getAgoraUid(userId);
 
-        const expirationTimeInSeconds = 3600;
+        // Short 15-minute token TTL to limit abuse window
+        const expirationTimeInSeconds = 900;
 
         // Generate token for the SAME numeric UID
         // that the frontend will use in joinChannel().

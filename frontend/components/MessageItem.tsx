@@ -3,8 +3,9 @@ import {
     TouchableOpacity, TouchableWithoutFeedback,
     Pressable, TextInput, Dimensions, ScrollView, Linking,
     PanResponder, Animated as RNAnimated, Platform,
-    KeyboardAvoidingView, useWindowDimensions,
+    KeyboardAvoidingView, useWindowDimensions, AppState,
 } from 'react-native'
+import { isSafeExternalUrl } from '../utils/deepLink'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BubblyAlert } from './BubblyAlert'
 import React, { useState, useMemo, useEffect, useRef } from 'react'
@@ -24,11 +25,13 @@ import Animated, {
 } from "react-native-reanimated"
 import ImageViewing from "react-native-image-viewing"
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
-import { deleteMessage, editMessage, votePoll, closePoll, toggleStarMessage, pinMessage, unpinMessage, openViewOnce, toggleChecklistItem } from "../socket/socketEvents"
+import { deleteMessage, editMessage, votePoll, closePoll, toggleStarMessage, pinMessage, unpinMessage, openViewOnce, toggleChecklistItem, interactRichCard } from "../socket/socketEvents"
 import { getFileIcon, formatFileSize } from "../services/imageService"
-import { translateMessage } from "../services/chatService"
+import { translateMessage, transcribeVoiceMessage, getCachedVoiceTranscript } from "../services/chatService"
+import { encryptMessagePayload, getOrCreateConversationKey } from "../utils/e2ee"
 import FormattedText from "./FormattedText"
 import { ChecklistCardBubble, CountdownCardBubble, DoodleCardBubble, EventCardBubble, GameCardBubble, SplitBillCardBubble, WyrCardBubble } from "./RichChatFeatures"
+import { StickerMaskedView } from "./StickerStudioModal"
 import {
     BubbleCornerStyle,
     ChatFontScale,
@@ -418,17 +421,28 @@ const VoiceMessageBubble = ({
     voiceUrl,
     voiceDuration = 0,
     isMe,
+    isEncrypted = false,
+    initialTranscript = null,
 }: {
     messageId?: string;
     voiceUrl: string;
     voiceDuration: number;
     isMe: boolean;
+    isEncrypted?: boolean;
+    initialTranscript?: string | null;
 }) => {
     const [isPlaying, setIsPlaying] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [loadFailed, setLoadFailed] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [totalDuration, setTotalDuration] = useState(voiceDuration);
+    const [transcriptText, setTranscriptText] = useState<string | null>(() =>
+        typeof initialTranscript === "string" && initialTranscript.trim() ? initialTranscript.trim() : null
+    );
+    const [isTranscribing, setIsTranscribing] = useState(false);
+    const [showTranscript, setShowTranscript] = useState<boolean>(() =>
+        Boolean(typeof initialTranscript === "string" && initialTranscript.trim())
+    );
     const safeVoiceSource = typeof voiceUrl === "string" && voiceUrl.trim().length > 0 ? { uri: voiceUrl.trim() } : null;
     const player = useAudioPlayer(safeVoiceSource, { updateInterval: 200 });
     const status = useAudioPlayerStatus(player);
@@ -438,6 +452,53 @@ const VoiceMessageBubble = ({
     const dot1 = useSharedValue(1);
     const dot2 = useSharedValue(1);
     const dot3 = useSharedValue(1);
+
+    useEffect(() => {
+        if (isEncrypted || !messageId || transcriptText) return;
+        let cancelled = false;
+        getCachedVoiceTranscript(messageId).then((cached) => {
+            if (!cancelled && cached) {
+                setTranscriptText(cached);
+                setShowTranscript(true);
+            }
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [isEncrypted, messageId, transcriptText]);
+
+    const handleTranscribePress = async () => {
+        if (isEncrypted) {
+            hapticTap("light");
+            BubblyAlert.alert(
+                "Encrypted Voice Note",
+                "End-to-end encrypted voice notes stay strictly on-device and are never sent to server transcription."
+            );
+            return;
+        }
+        if (transcriptText) {
+            hapticTap("light");
+            setShowTranscript((prev) => !prev);
+            return;
+        }
+        if (!messageId || isTranscribing) return;
+        hapticTap("medium");
+        setIsTranscribing(true);
+        try {
+            const res = await transcribeVoiceMessage(messageId);
+            if (res.success) {
+                const resolved = res.transcript?.trim() || (res.emptySpeech ? "No clear speech detected." : "");
+                if (resolved) {
+                    setTranscriptText(resolved);
+                    setShowTranscript(true);
+                } else {
+                    BubblyAlert.alert("Transcription", "No speech could be detected in this voice note.");
+                }
+            } else {
+                BubblyAlert.alert("Transcription Unavailable", res.msg || "Could not transcribe voice note.");
+            }
+        } finally {
+            setIsTranscribing(false);
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -556,54 +617,89 @@ const VoiceMessageBubble = ({
     const pillBg = isMe ? "rgba(0,0,0,0.08)" : colors.neutral200;
 
     return (
-        <View style={voiceStyles.container}>
-            <TouchableOpacity onPress={handlePlayPause} activeOpacity={0.7} style={[voiceStyles.playBtn, { backgroundColor: activeColor }]}>
-                {isLoading ? (
-                    <View style={voiceStyles.loadingDots}>
-                        {[dot1Style, dot2Style, dot3Style].map((style, i) => (
-                            <Animated.View key={i} style={[voiceStyles.loadingDot, { backgroundColor: colors.white }, style]} />
-                        ))}
+        <View style={{ gap: verticalScale(6) }}>
+            <View style={voiceStyles.container}>
+                <TouchableOpacity onPress={handlePlayPause} activeOpacity={0.7} style={[voiceStyles.playBtn, { backgroundColor: activeColor }]}>
+                    {isLoading ? (
+                        <View style={voiceStyles.loadingDots}>
+                            {[dot1Style, dot2Style, dot3Style].map((style, i) => (
+                                <Animated.View key={i} style={[voiceStyles.loadingDot, { backgroundColor: colors.white }, style]} />
+                            ))}
+                        </View>
+                    ) : isPlaying ? (
+                        <Icons.Pause size={verticalScale(16)} color={colors.white} weight="fill" />
+                    ) : (
+                        <Icons.Play size={verticalScale(16)} color={colors.white} weight="fill" />
+                    )}
+                </TouchableOpacity>
+                <View style={voiceStyles.rightSection}>
+                    <View style={voiceStyles.waveform}>
+                        {BARS.map((height, index) => {
+                            const barProgress = index / BARS.length;
+                            const isActive = barProgress <= progress;
+                            return (
+                                <TouchableOpacity
+                                    key={index}
+                                    onPress={() => handleSeekTo(index)}
+                                    activeOpacity={0.6}
+                                    hitSlop={{ top: 10, bottom: 10, left: 1, right: 1 }}
+                                >
+                                    <View style={[voiceStyles.bar, { height: verticalScale(height), backgroundColor: isActive ? activeColor : inactiveColor }]} />
+                                </TouchableOpacity>
+                            );
+                        })}
                     </View>
-                ) : isPlaying ? (
-                    <Icons.Pause size={verticalScale(16)} color={colors.white} weight="fill" />
-                ) : (
-                    <Icons.Play size={verticalScale(16)} color={colors.white} weight="fill" />
-                )}
-            </TouchableOpacity>
-            <View style={voiceStyles.rightSection}>
-                <View style={voiceStyles.waveform}>
-                    {BARS.map((height, index) => {
-                        const barProgress = index / BARS.length;
-                        const isActive = barProgress <= progress;
-                        return (
-                            <TouchableOpacity
-                                key={index}
-                                onPress={() => handleSeekTo(index)}
-                                activeOpacity={0.6}
-                                hitSlop={{ top: 10, bottom: 10, left: 1, right: 1 }}
-                            >
-                                <View style={[voiceStyles.bar, { height: verticalScale(height), backgroundColor: isActive ? activeColor : inactiveColor }]} />
+                    <View style={voiceStyles.metaRow}>
+                        <Typo size={10} fontWeight="500" color={isMe ? colors.neutral600 : colors.neutral500}>
+                            {isPlaying || currentTime > 0 ? `${formatDuration(currentTime)} / ${formatDuration(totalDuration)}` : formatDuration(totalDuration)}
+                        </Typo>
+                        <View style={voiceStyles.metaActions}>
+                            <TouchableOpacity onPress={() => handleSeekDelta(-5)} activeOpacity={0.7} style={[voiceStyles.speedBtn, { backgroundColor: pillBg }]}>
+                                <Typo size={9} fontWeight="700" color={colors.neutral800}>-5s</Typo>
                             </TouchableOpacity>
-                        );
-                    })}
-                </View>
-                <View style={voiceStyles.metaRow}>
-                    <Typo size={10} fontWeight="500" color={isMe ? colors.neutral600 : colors.neutral500}>
-                        {isPlaying || currentTime > 0 ? `${formatDuration(currentTime)} / ${formatDuration(totalDuration)}` : formatDuration(totalDuration)}
-                    </Typo>
-                    <View style={voiceStyles.metaActions}>
-                        <TouchableOpacity onPress={() => handleSeekDelta(-5)} activeOpacity={0.7} style={[voiceStyles.speedBtn, { backgroundColor: pillBg }]}>
-                            <Typo size={9} fontWeight="700" color={colors.neutral800}>-5s</Typo>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => handleSeekDelta(5)} activeOpacity={0.7} style={[voiceStyles.speedBtn, { backgroundColor: pillBg }]}>
-                            <Typo size={9} fontWeight="700" color={colors.neutral800}>+5s</Typo>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={handleToggleSpeed} activeOpacity={0.7} style={[voiceStyles.speedBtn, { backgroundColor: pillBg }]}>
-                            <Typo size={9} fontWeight="700" color={colors.neutral800}>{playbackSpeed}x</Typo>
-                        </TouchableOpacity>
+                            <TouchableOpacity onPress={() => handleSeekDelta(5)} activeOpacity={0.7} style={[voiceStyles.speedBtn, { backgroundColor: pillBg }]}>
+                                <Typo size={9} fontWeight="700" color={colors.neutral800}>+5s</Typo>
+                            </TouchableOpacity>
+                            <TouchableOpacity onPress={handleToggleSpeed} activeOpacity={0.7} style={[voiceStyles.speedBtn, { backgroundColor: pillBg }]}>
+                                <Typo size={9} fontWeight="700" color={colors.neutral800}>{playbackSpeed}x</Typo>
+                            </TouchableOpacity>
+                            {isEncrypted ? (
+                                <TouchableOpacity
+                                    onPress={handleTranscribePress}
+                                    activeOpacity={0.7}
+                                    style={[voiceStyles.speedBtn, { backgroundColor: pillBg, flexDirection: "row", alignItems: "center", gap: 3 }]}
+                                >
+                                    <Icons.LockSimple size={9} color={colors.neutral600} weight="bold" />
+                                    <Typo size={8.5} fontWeight="700" color={colors.neutral600}>E2EE</Typo>
+                                </TouchableOpacity>
+                            ) : messageId ? (
+                                <TouchableOpacity
+                                    onPress={handleTranscribePress}
+                                    activeOpacity={0.7}
+                                    disabled={isTranscribing}
+                                    style={[voiceStyles.speedBtn, { backgroundColor: pillBg, flexDirection: "row", alignItems: "center", gap: 3 }]}
+                                >
+                                    {isTranscribing ? (
+                                        <ActivityIndicator size={9} color={colors.primaryDark} />
+                                    ) : (
+                                        <Icons.TextAa size={9.5} color={colors.primaryDark} weight="bold" />
+                                    )}
+                                    <Typo size={8.5} fontWeight="700" color={colors.primaryDark}>
+                                        {transcriptText ? (showTranscript ? "Hide" : "Text") : "Transcribe"}
+                                    </Typo>
+                                </TouchableOpacity>
+                            ) : null}
+                        </View>
                     </View>
                 </View>
             </View>
+            {!isEncrypted && showTranscript && transcriptText ? (
+                <View style={voiceStyles.transcriptBox}>
+                    <Typo size={11.5} color={colors.neutral800} style={{ lineHeight: 16 }}>
+                        {transcriptText}
+                    </Typo>
+                </View>
+            ) : null}
         </View>
     );
 };
@@ -757,6 +853,14 @@ const voiceStyles = StyleSheet.create({
     metaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: scale(6) },
     metaActions: { flexDirection: "row", alignItems: "center", gap: scale(4), flexShrink: 1 },
     speedBtn: { paddingHorizontal: spacingX._6, paddingVertical: verticalScale(2), borderRadius: radius.full },
+    transcriptBox: {
+        backgroundColor: "rgba(255,255,255,0.72)",
+        borderRadius: radius._10,
+        paddingHorizontal: scale(10),
+        paddingVertical: verticalScale(6),
+        borderWidth: 1,
+        borderColor: "rgba(0,0,0,0.06)",
+    },
 });
 
 const CallMessageBubble = ({
@@ -2051,6 +2155,7 @@ const MessageItem = ({
     onEnterSelectionMode,
     onToggleChecklistLocal,
     onReplayGame,
+    onReportMessage,
     bubbleCornerStyle = "rounded",
     chatFontScale = "standard",
 }: {
@@ -2076,6 +2181,7 @@ const MessageItem = ({
     onEnterSelectionMode?: (messageId: string) => void;
     onToggleChecklistLocal?: (messageId: string, itemId: string) => void;
     onReplayGame?: (kind: "dice" | "coin" | "8ball" | "rps") => void;
+    onReportMessage?: (item: MessageProps) => void;
     bubbleCornerStyle?: BubbleCornerStyle;
     chatFontScale?: ChatFontScale;
 }) => {
@@ -2111,6 +2217,17 @@ const MessageItem = ({
     }, []);
 
     useEffect(() => {
+        if (!isViewOnceSessionOpen) return;
+        const sub = AppState.addEventListener("change", (nextState) => {
+            if (nextState !== "active") {
+                setShowImageViewer(false);
+                setIsViewOnceSessionOpen(false);
+            }
+        });
+        return () => sub.remove();
+    }, [isViewOnceSessionOpen]);
+
+    useEffect(() => {
         return () => {
             if (pendingTimerRef.current) {
                 clearTimeout(pendingTimerRef.current);
@@ -2124,18 +2241,28 @@ const MessageItem = ({
     const resolvedChecklist = useMemo(() => {
         const base = item.checklist || (parsedRichCard?.kind === "checklist" ? parsedRichCard.data : null);
         if (!base) return null;
+        const remoteMap = item.cardState?.checklistCompleted || {};
         return {
             ...base,
-            items: (base.items || []).map((it) => ({
-                ...it,
-                completed: checklistOverrides[it.id] !== undefined ? checklistOverrides[it.id] : it.completed,
-            })),
+            items: (base.items || []).map((it, idx) => {
+                const idxKey = String(idx);
+                const merged =
+                    checklistOverrides[it.id] !== undefined
+                        ? checklistOverrides[it.id]
+                        : remoteMap[idxKey] !== undefined
+                        ? Boolean(remoteMap[idxKey])
+                        : it.completed;
+                return {
+                    ...it,
+                    completed: merged,
+                };
+            }),
         };
-    }, [item.checklist, parsedRichCard, checklistOverrides]);
+    }, [item.checklist, item.cardState?.checklistCompleted, parsedRichCard, checklistOverrides]);
 
     useEffect(() => {
         setChecklistOverrides({});
-    }, [item.checklist]);
+    }, [item.checklist, item.cardState?.checklistCompleted]);
 
     useEffect(() => {
         if (!isChecklistMessage) return;
@@ -2162,11 +2289,29 @@ const MessageItem = ({
 
     const handleSplitToggle = (participantId: string) => {
         if (parsedRichCard?.kind !== "split") return;
-        const target = parsedRichCard.data.participants.find((p) => p.id === participantId);
-        const currentVal = splitOverrides[participantId] !== undefined ? splitOverrides[participantId] : !!target?.paid;
+        const targetIdx = parsedRichCard.data.participants.findIndex((p) => p.id === participantId);
+        const target = targetIdx >= 0 ? parsedRichCard.data.participants[targetIdx] : undefined;
+        const remoteMap = item.cardState?.splitPaid || {};
+        const keyForSync = participantId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || String(Math.max(0, targetIdx));
+        const currentVal =
+            splitOverrides[participantId] !== undefined
+                ? splitOverrides[participantId]
+                : remoteMap[keyForSync] !== undefined
+                ? Boolean(remoteMap[keyForSync])
+                : !!target?.paid;
         const nextVal = !currentVal;
         setSplitOverrides((prev) => ({ ...prev, [participantId]: nextVal }));
-        toggleLocalSplitPaid(item.id, participantId, nextVal);
+        if (isNotesToSelf) {
+            toggleLocalSplitPaid(item.id, participantId, nextVal);
+        } else if (item.conversationId) {
+            interactRichCard({
+                messageId: item.id,
+                conversationId: item.conversationId,
+                cardKind: "split",
+                actionKey: keyForSync,
+                value: nextVal,
+            });
+        }
     };
 
     useEffect(() => {
@@ -2178,17 +2323,43 @@ const MessageItem = ({
 
     const handleChecklistToggle = (itemId: string) => {
         const base = item.checklist || (parsedRichCard?.kind === "checklist" ? parsedRichCard.data : null);
-        const target = base?.items?.find((it) => it.id === itemId);
-        const currentVal = checklistOverrides[itemId] !== undefined ? checklistOverrides[itemId] : !!target?.completed;
+        const targetIdx = base?.items?.findIndex((it) => it.id === itemId) ?? -1;
+        const target = targetIdx >= 0 ? base?.items?.[targetIdx] : undefined;
+        const remoteMap = item.cardState?.checklistCompleted || {};
+        const idxKey = String(Math.max(0, targetIdx));
+        const currentVal =
+            checklistOverrides[itemId] !== undefined
+                ? checklistOverrides[itemId]
+                : remoteMap[idxKey] !== undefined
+                ? Boolean(remoteMap[idxKey])
+                : !!target?.completed;
         const nextVal = !currentVal;
         setChecklistOverrides((prev) => ({ ...prev, [itemId]: nextVal }));
-        if (isNotesToSelf || item.type !== "checklist") {
-            toggleLocalChecklistOverride(item.id, itemId, nextVal);
-        }
         if (isNotesToSelf) {
+            toggleLocalChecklistOverride(item.id, itemId, nextVal);
             onToggleChecklistLocal?.(item.id, itemId);
-        } else if (item.conversationId && item.type === "checklist") {
-            toggleChecklistItem({ messageId: item.id, conversationId: item.conversationId, itemId });
+        } else if (item.conversationId && (item.type === "checklist" || parsedRichCard?.kind === "checklist")) {
+            if (item.isEncrypted && targetIdx >= 0) {
+                interactRichCard({
+                    messageId: item.id,
+                    conversationId: item.conversationId,
+                    cardKind: "checklist",
+                    actionKey: idxKey,
+                    value: nextVal,
+                });
+            } else if (item.type === "checklist" && item.checklist) {
+                toggleChecklistItem({ messageId: item.id, conversationId: item.conversationId, itemId });
+            } else if (targetIdx >= 0) {
+                interactRichCard({
+                    messageId: item.id,
+                    conversationId: item.conversationId,
+                    cardKind: "checklist",
+                    actionKey: idxKey,
+                    value: nextVal,
+                });
+            }
+        } else {
+            toggleLocalChecklistOverride(item.id, itemId, nextVal);
         }
     };
 
@@ -2219,7 +2390,8 @@ const MessageItem = ({
         (!isMe && (item.viewOnceOpenedBy || []).length > 0)
     );
     const isImageMessage = !!item.attachement && !isFileMessage && !isVideoMessage && !isViewOnce;
-    const isGifMessage = isImageMessage && (
+    const isStickerMessage = isImageMessage && Boolean(item.attachmentMeta?.isSticker);
+    const isGifMessage = isImageMessage && !isStickerMessage && (
         item.attachmentMeta?.mimeType === "image/gif" ||
         Boolean(item.attachement && item.attachement.split("?")[0].toLowerCase().endsWith(".gif"))
     );
@@ -2469,13 +2641,30 @@ const MessageItem = ({
         if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
         pendingTimerRef.current = setTimeout(() => setShowEditModal(true), 150);
     };
-    const handleEditSave = (newContent: string) => {
+    const handleEditSave = async (newContent: string) => {
         setShowEditModal(false);
         if (isNotesToSelf && onLocalEdit) {
             onLocalEdit(item.id, newContent);
-        } else {
-            editMessage({ messageId: item.id, conversationId: item.conversationId, content: newContent });
+            return;
         }
+        if (!currentUser?.id || !item.conversationId) return;
+        const convKey = await getOrCreateConversationKey(
+            item.conversationId,
+            currentUser.id,
+            []
+        ).catch(() => null);
+        if (!convKey) {
+            BubblyAlert.alert("Encryption Key Pending", "Cannot encrypt edited message right now. Please try again.");
+            return;
+        }
+        const e2ee = encryptMessagePayload({ content: newContent, type: item.type || "text" }, convKey);
+        editMessage({
+            messageId: item.id,
+            conversationId: item.conversationId,
+            content: "",
+            isEncrypted: true,
+            e2ee,
+        });
     };
     const handleOpenFile = async () => {
         if (!item.attachmentMeta?.url) return;
@@ -2618,6 +2807,58 @@ const MessageItem = ({
                                 isMe={isMe}
                                 formattedTime={formattedTime}
                             />
+                        ) : isStickerMessage ? (
+                            <Pressable
+                                onPress={handleBubblePress}
+                                onLongPress={handleLongPress}
+                                delayLongPress={220}
+                                style={[
+                                    styles.stickerBubbleWrap,
+                                    isMe ? { alignItems: "flex-end" } : { alignItems: "flex-start" },
+                                ]}
+                            >
+                                {item.isForwarded && (
+                                    <View style={styles.stickerMetaPill}>
+                                        <Icons.ArrowBendUpRight size={verticalScale(10)} color={colors.neutral600} weight="bold" />
+                                        <Typo size={10} color={colors.neutral600} style={{ fontStyle: "italic" }}>
+                                            Forwarded
+                                        </Typo>
+                                    </View>
+                                )}
+                                {!isMe && !isDirect && (
+                                    <View style={styles.stickerMetaPill}>
+                                        <Typo color={colors.neutral800} fontWeight="700" size={11}>
+                                            {item?.sender?.name || "Unknown"}
+                                        </Typo>
+                                    </View>
+                                )}
+                                {item.replyTo && (
+                                    <QuotedBubble
+                                        replyTo={item.replyTo}
+                                        isMe={isMe}
+                                    />
+                                )}
+                                <StickerMaskedView
+                                    uri={item.attachement!}
+                                    shape={item.attachmentMeta?.stickerShape || "squircle"}
+                                    size={scale(152)}
+                                    caption={item.attachmentMeta?.stickerCaption}
+                                    captionColor={item.attachmentMeta?.stickerCaptionColor}
+                                    captionOutline={item.attachmentMeta?.stickerCaptionOutline}
+                                />
+                                <View style={styles.stickerTimePill}>
+                                    {item.isSaved && (
+                                        <Icons.Star size={verticalScale(10)} color="#eab308" weight="fill" />
+                                    )}
+                                    {item.isPinned && (
+                                        <Icons.PushPin size={verticalScale(10)} color={colors.primaryDark} weight="fill" />
+                                    )}
+                                    <Typo size={10} fontWeight="600" color={colors.neutral700}>
+                                        {formattedTime}
+                                    </Typo>
+                                    {isMe && <DeliveryStatusIcon status={deliveryStatus} />}
+                                </View>
+                            </Pressable>
                         ) : (
                             <Pressable
                                 onPress={handleBubblePress}
@@ -2670,6 +2911,8 @@ const MessageItem = ({
                                     voiceUrl={item.voiceUrl!}
                                     voiceDuration={item.voiceDuration || 0}
                                     isMe={isMe}
+                                    isEncrypted={Boolean(item.isEncrypted)}
+                                    initialTranscript={item.transcript}
                                 />
                             )}
 
@@ -2720,7 +2963,7 @@ const MessageItem = ({
                                 <TouchableOpacity
                                     onPress={() => {
                                         const url = item.attachmentMeta?.url || item.attachement;
-                                        if (url) Linking.openURL(url).catch(() => BubblyAlert.alert("Error", "Could not open video"));
+                                        if (url && isSafeExternalUrl(url)) Linking.openURL(url).catch(() => BubblyAlert.alert("Error", "Could not open video"));
                                     }}
                                     activeOpacity={0.85}
                                     style={{
@@ -2798,41 +3041,93 @@ const MessageItem = ({
                             ) : parsedRichCard?.kind === "split" ? (
                                 <SplitBillCardBubble
                                     split={parsedRichCard.data}
-                                    overrides={splitOverrides}
+                                    overrides={{
+                                        ...Object.fromEntries(
+                                            (parsedRichCard.data.participants || []).map((p) => {
+                                                const key = p.id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32);
+                                                const remoteVal = item.cardState?.splitPaid?.[key];
+                                                return [p.id, remoteVal !== undefined ? Boolean(remoteVal) : !!p.paid];
+                                            })
+                                        ),
+                                        ...splitOverrides,
+                                    }}
                                     onTogglePaid={handleSplitToggle}
                                 />
                             ) : parsedRichCard?.kind === "doodle" ? (
                                 <DoodleCardBubble doodle={parsedRichCard.data} />
                             ) : parsedRichCard?.kind === "event" ? (
-                                <EventCardBubble
-                                    event={parsedRichCard.data}
-                                    rsvp={eventRsvp}
-                                    onSelectRsvp={(choice) => {
-                                        setEventRsvp(choice);
-                                        setLocalEventRsvp(item.id, choice);
-                                    }}
-                                    onRemindMe={async () => {
-                                        const targetMs = new Date(parsedRichCard.data.whenIso).getTime();
-                                        const delayMs = Math.max(60000, targetMs - Date.now() - 15 * 60 * 1000);
-                                        const r = await scheduleMessageReminder({
-                                            messageId: item.id,
-                                            conversationId: item.conversationId,
-                                            senderName: item.sender?.name || "Event",
-                                            preview: `📅 ${parsedRichCard.data.title} (${parsedRichCard.data.whenLabel})`,
-                                            delayMs,
-                                        });
-                                        BubblyAlert.alert(r.success ? "Reminder Set ⏰" : "Error", r.success ? `Reminder scheduled for ${parsedRichCard.data.title}` : (r.msg || "Failed"));
-                                    }}
-                                />
+                                (() => {
+                                    const remoteRsvps = item.cardState?.eventRsvp || {};
+                                    const myRemoteRsvp = currentUser?.id ? remoteRsvps[currentUser.id] : undefined;
+                                    const allRsvps = Object.values(remoteRsvps);
+                                    const rsvpCounts = {
+                                        going: allRsvps.filter((v) => v === "going").length,
+                                        maybe: allRsvps.filter((v) => v === "maybe").length,
+                                        declined: allRsvps.filter((v) => v === "declined").length,
+                                    };
+                                    return (
+                                        <EventCardBubble
+                                            event={parsedRichCard.data}
+                                            rsvp={eventRsvp || myRemoteRsvp}
+                                            counts={rsvpCounts}
+                                            onSelectRsvp={(choice) => {
+                                                setEventRsvp(choice);
+                                                if (isNotesToSelf || !item.conversationId) {
+                                                    setLocalEventRsvp(item.id, choice);
+                                                } else {
+                                                    interactRichCard({
+                                                        messageId: item.id,
+                                                        conversationId: item.conversationId,
+                                                        cardKind: "event",
+                                                        value: choice,
+                                                    });
+                                                }
+                                            }}
+                                            onRemindMe={async () => {
+                                                const targetMs = new Date(parsedRichCard.data.whenIso).getTime();
+                                                const delayMs = Math.max(60000, targetMs - Date.now() - 15 * 60 * 1000);
+                                                const r = await scheduleMessageReminder({
+                                                    messageId: item.id,
+                                                    conversationId: item.conversationId,
+                                                    senderName: item.sender?.name || "Event",
+                                                    preview: `📅 ${parsedRichCard.data.title} (${parsedRichCard.data.whenLabel})`,
+                                                    delayMs,
+                                                });
+                                                BubblyAlert.alert(r.success ? "Reminder Set ⏰" : "Error", r.success ? `Reminder scheduled for ${parsedRichCard.data.title}` : (r.msg || "Failed"));
+                                            }}
+                                        />
+                                    );
+                                })()
                             ) : parsedRichCard?.kind === "wyr" ? (
-                                <WyrCardBubble
-                                    wyr={parsedRichCard.data}
-                                    picked={wyrPick}
-                                    onPick={(choice) => {
-                                        setWyrPick(choice);
-                                        setLocalWyrPick(item.id, choice);
-                                    }}
-                                />
+                                (() => {
+                                    const remoteVotes = item.cardState?.wyrVotes || {};
+                                    const myRemotePick = currentUser?.id ? remoteVotes[currentUser.id] : undefined;
+                                    const allVotes = Object.values(remoteVotes);
+                                    const voteCounts = {
+                                        a: allVotes.filter((v) => v === "A").length,
+                                        b: allVotes.filter((v) => v === "B").length,
+                                    };
+                                    return (
+                                        <WyrCardBubble
+                                            wyr={parsedRichCard.data}
+                                            picked={wyrPick || myRemotePick}
+                                            voteCounts={voteCounts}
+                                            onPick={(choice) => {
+                                                setWyrPick(choice);
+                                                if (isNotesToSelf || !item.conversationId) {
+                                                    setLocalWyrPick(item.id, choice);
+                                                } else {
+                                                    interactRichCard({
+                                                        messageId: item.id,
+                                                        conversationId: item.conversationId,
+                                                        cardKind: "wyr",
+                                                        value: choice,
+                                                    });
+                                                }
+                                            }}
+                                        />
+                                    );
+                                })()
                             ) : item.content ? (
                                 <FormattedText
                                     content={item.content}
@@ -3122,7 +3417,7 @@ const MessageItem = ({
                                             pendingTimerRef.current = setTimeout(() => {
                                                 BubblyAlert.alert(
                                                     "⏰ Set Message Reminder",
-                                                    "When should Bubbly remind you about this message?",
+                                                    "When should Bydrop remind you about this message?",
                                                     [
                                                         {
                                                             text: "In 15 Minutes",
@@ -3199,7 +3494,7 @@ const MessageItem = ({
                                     ) : null}
 
                                     {/* ── Save / Open Image ── */}
-                                    {isImageMessage ? (
+                                    {isImageMessage && !isStickerMessage ? (
                                         <TouchableOpacity
                                             style={styles.actionRow}
                                             activeOpacity={0.7}
@@ -3223,6 +3518,24 @@ const MessageItem = ({
                                     ) : null}
 
                                     <View style={styles.sheetDivider} />
+
+                                    {/* ── Report Message ── */}
+                                    {!isMe && !isNotesToSelf && !item.isDeleted && onReportMessage ? (
+                                        <TouchableOpacity
+                                            style={styles.actionRow}
+                                            activeOpacity={0.7}
+                                            onPress={() => {
+                                                handleDismiss();
+                                                if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+                                                pendingTimerRef.current = setTimeout(() => onReportMessage(item), 120);
+                                            }}
+                                        >
+                                            <View style={[styles.actionIconWrap, styles.deleteIconWrap]}>
+                                                <Icons.Flag size={verticalScale(18)} color={colors.rose} weight="regular" />
+                                            </View>
+                                            <Typo size={15} fontWeight="500" color={colors.rose}>Report Message</Typo>
+                                        </TouchableOpacity>
+                                    ) : null}
 
                                     {/* ── Delete ── */}
                                     {isMe ? (
@@ -3264,8 +3577,10 @@ export default React.memo(MessageItem, (prev, next) => {
         prev.item.content === next.item.content &&
         prev.item.attachement === next.item.attachement &&
         prev.item.attachmentMeta?.url === next.item.attachmentMeta?.url &&
+        prev.item.attachmentMeta?.isSticker === next.item.attachmentMeta?.isSticker &&
         prev.item.voiceUrl === next.item.voiceUrl &&
         prev.item.voiceDuration === next.item.voiceDuration &&
+        prev.item.transcript === next.item.transcript &&
         prev.item.isDeleted === next.item.isDeleted &&
         prev.item.isEdited === next.item.isEdited &&
         prev.item.isSaved === next.item.isSaved &&
@@ -3289,6 +3604,7 @@ export default React.memo(MessageItem, (prev, next) => {
         prev.bubbleCornerStyle === next.bubbleCornerStyle &&
         prev.chatFontScale === next.chatFontScale &&
         prev.item.checklist === next.item.checklist &&
+        prev.item.cardState === next.item.cardState &&
         prev.item.isSilent === next.item.isSilent &&
         prev.item.replyTo?.id === next.item.replyTo?.id &&
         prev.item.replyTo?.content === next.item.replyTo?.content
@@ -3296,6 +3612,28 @@ export default React.memo(MessageItem, (prev, next) => {
 });
 
 const styles = StyleSheet.create({
+    stickerBubbleWrap: {
+        paddingVertical: verticalScale(2),
+        gap: verticalScale(4),
+    },
+    stickerMetaPill: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        backgroundColor: "rgba(255,255,255,0.88)",
+        paddingHorizontal: scale(8),
+        paddingVertical: 2,
+        borderRadius: radius.full,
+    },
+    stickerTimePill: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        backgroundColor: "rgba(255,255,255,0.88)",
+        paddingHorizontal: scale(8),
+        paddingVertical: 2,
+        borderRadius: radius.full,
+    },
     translationBox: {
         backgroundColor: "rgba(255,255,255,0.75)",
         borderRadius: radius._10,

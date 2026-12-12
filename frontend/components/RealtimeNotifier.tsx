@@ -141,7 +141,7 @@ export const RealtimeNotifier = () => {
                 const ringtone = getIncomingRingtoneOption(getIncomingRingtoneId());
                 presentLocalNotification({
                     title: payload.kind === "video" ? "Incoming Video Call" : "Incoming Voice Call",
-                    body: `${payload.callerName} is calling you on Bubbly`,
+                    body: `${payload.callerName} is calling you on Bydrop`,
                     channelId: ringtone.channelId,
                     categoryIdentifier: "incoming_call",
                     sound: ringtone.soundFile,
@@ -268,7 +268,7 @@ export const RealtimeNotifier = () => {
                 if (enabledPref === "false" || focus.enabled || isWithinQuietHours(quietHours)) return;
 
                 const senderName = privacy.hideNotificationPreview
-                    ? "Bubbly"
+                    ? "Bydrop"
                     : msg.sender?.name || "New Message";
 
                 let toastKind: ToastKind = "text";

@@ -1,5 +1,5 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../constants";
+import { getAuthToken } from "../utils/secureStore";
 
 async function fetchJsonWithRetry(
     path: string,
@@ -19,7 +19,7 @@ async function fetchJsonWithRetry(
         fallbackErrorMsg,
     } = options;
 
-    const token = await AsyncStorage.getItem("token");
+    const token = await getAuthToken();
     if (!token) {
         return {
             ok: false,

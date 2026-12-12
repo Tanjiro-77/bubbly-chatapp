@@ -46,7 +46,7 @@ export const InviteSheetModal = ({
     onClose,
 }: InviteSheetModalProps) => {
     const insets = useSafeAreaInsets();
-    const inviteLink = senderId ? `https://bubbly.app/u/${senderId}` : "https://bubbly.app";
+    const inviteLink = senderId ? `https://bydrop.app/u/${senderId}` : "https://bydrop.app";
     const firstName = recipient?.name?.trim().split(" ")[0] || "";
 
     const [tone, setTone] = useState<MessageTone>("friendly");
@@ -57,12 +57,12 @@ export const InviteSheetModal = ({
         const greeting = firstName ? `Hey ${firstName}!` : "Hey!";
         const byLine = senderName ? ` (${senderName})` : "";
         if (tone === "short") {
-            return `${greeting} Join me on Bubbly Messenger: ${inviteLink}`;
+            return `${greeting} Join me on Bydrop Messenger: ${inviteLink}`;
         }
         if (tone === "calls") {
-            return `${greeting} Let's connect on Bubbly for instant chats & crystal-clear HD calls${byLine}: ${inviteLink}`;
+            return `${greeting} Let's connect on Bydrop for instant chats & crystal-clear HD calls${byLine}: ${inviteLink}`;
         }
-        return `${greeting} Join me on Bubbly Messenger to chat, share stories & make HD calls! Tap my link to add me${byLine}: ${inviteLink}`;
+        return `${greeting} Join me on Bydrop Messenger to chat, share stories & make HD calls! Tap my link to add me${byLine}: ${inviteLink}`;
     }, [firstName, senderName, inviteLink, tone]);
 
     useEffect(() => {
@@ -86,7 +86,7 @@ export const InviteSheetModal = ({
         try {
             const supported = await Linking.canOpenURL(smsUrl);
             if (!supported) {
-                await Share.share({ title: "Invite to Bubbly", message: finalMessage, url: inviteLink });
+                await Share.share({ title: "Invite to Bydrop", message: finalMessage, url: inviteLink });
             } else {
                 await Linking.openURL(smsUrl);
             }
@@ -106,7 +106,7 @@ export const InviteSheetModal = ({
         try {
             const supported = await Linking.canOpenURL(waUrl);
             if (!supported) {
-                await Share.share({ title: "Invite to Bubbly", message: finalMessage, url: inviteLink });
+                await Share.share({ title: "Invite to Bydrop", message: finalMessage, url: inviteLink });
             } else {
                 await Linking.openURL(waUrl);
             }
@@ -122,7 +122,7 @@ export const InviteSheetModal = ({
         hapticTap("medium");
         try {
             const res = await Share.share({
-                title: "Join me on Bubbly Messenger",
+                title: "Join me on Bydrop Messenger",
                 message: finalMessage,
                 url: inviteLink,
             });
@@ -175,7 +175,7 @@ export const InviteSheetModal = ({
                                     </View>
                                     <View style={{ flex: 1, minWidth: 0 }}>
                                         <Typo size={16.5} fontWeight="800" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
-                                            {recipient?.name ? `Invite ${recipient.name}` : "Invite Friends to Bubbly"}
+                                            {recipient?.name ? `Invite ${recipient.name}` : "Invite Friends to Bydrop"}
                                         </Typo>
                                         <Typo size={12} color={colors.neutral500} textProps={{ numberOfLines: 1 }}>
                                             {rawPhone || "Share your personal invite link"}

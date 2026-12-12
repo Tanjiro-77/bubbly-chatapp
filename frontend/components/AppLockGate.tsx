@@ -3,6 +3,7 @@
  *
  * Enforces App Lock + Privacy Shield Auto-Lock Timer across cold launches
  * and background-to-foreground app resume transitions using a 4-digit PIN.
+ * Uses SecureStore for PIN storage with salted PBKDF2 hashing.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -14,26 +15,32 @@ import { colors, radius, spacingX, spacingY } from "../constants/theme";
 import { scale, verticalScale } from "../utils/styling";
 import { getPrivacyShield, subscribeFeatureUpdates } from "../utils/featureStorage";
 import { hapticTap } from "../utils/haptics";
+import { hasUserPin, storeUserPin, verifyUserPin } from "../utils/secureStore";
 import Typo from "./Typo";
 import { BubblyAlert } from "./BubblyAlert";
 
 const APP_LOCK_KEY_PREFIX = "bubbly_app_lock_enabled";
-const PIN_STORAGE_KEY_PREFIX = "@bubbly_vault_pin";
+const MAX_PIN_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 30_000;
 
 export const AppLockGate = () => {
     const { user, isLoading, signOut } = useAuth();
     const [lockEnabled, setLockEnabled] = useState(false);
-    const [savedPin, setSavedPin] = useState<string | null>(null);
     const [isLocked, setIsLocked] = useState(false);
     const [enteredPin, setEnteredPin] = useState("");
     const [setupStep, setSetupStep] = useState<"verify" | "create" | "confirm">("verify");
     const [firstPin, setFirstPin] = useState("");
     const [errorText, setErrorText] = useState("");
+    const [failedAttempts, setFailedAttempts] = useState(0);
+    const [lockoutUntil, setLockoutUntil] = useState(0);
 
     const initialBootCheckedRef = useRef<string | null>(null);
     const leftActiveAtRef = useRef<number | null>(null);
     const appStateRef = useRef<AppStateStatus>(AppState.currentState);
     const shakeX = useRef(new Animated.Value(0)).current;
+
+    // Track the current PIN being entered (for verification)
+    const currentPinRef = useRef<string>("");
 
     const triggerShake = useCallback(() => {
         hapticTap("error");
@@ -46,41 +53,53 @@ export const AppLockGate = () => {
         ]).start();
     }, [shakeX]);
 
-    const pinStorageKey = user?.id ? `${PIN_STORAGE_KEY_PREFIX}_${user.id}` : PIN_STORAGE_KEY_PREFIX;
     const appLockKey = user?.id ? `${APP_LOCK_KEY_PREFIX}_${user.id}` : APP_LOCK_KEY_PREFIX;
 
     const refreshLockState = useCallback(async (forceLockIfEnabled = false) => {
         if (!user) {
             setLockEnabled(false);
             setIsLocked(false);
-            setSavedPin(null);
+            setEnteredPin("");
+            currentPinRef.current = "";
+            setErrorText("");
             initialBootCheckedRef.current = null;
             return;
         }
+
         try {
-            const [enabledRaw, pinRaw] = await Promise.all([
+            const uid = user.id ?? "default";
+            const [enabledRaw, pinExists] = await Promise.all([
                 AsyncStorage.getItem(appLockKey),
-                AsyncStorage.getItem(pinStorageKey),
+                hasUserPin(uid),
             ]);
+
             const enabled = enabledRaw === "true";
             setLockEnabled(enabled);
-            setSavedPin(pinRaw);
 
             if (!enabled) {
                 setIsLocked(false);
+                setEnteredPin("");
+                currentPinRef.current = "";
                 return;
             }
 
-            if (forceLockIfEnabled || initialBootCheckedRef.current !== (user.id || "__user__")) {
-                initialBootCheckedRef.current = user.id || "__user__";
-                setSetupStep(pinRaw ? "verify" : "create");
+            if (pinExists) {
+                setSetupStep("verify");
+            } else {
+                setSetupStep("create");
+            }
+
+            if (forceLockIfEnabled || initialBootCheckedRef.current !== uid) {
+                initialBootCheckedRef.current = uid;
                 setEnteredPin("");
-                setFirstPin("");
+                currentPinRef.current = "";
                 setErrorText("");
                 setIsLocked(true);
             }
-        } catch {}
-    }, [user, pinStorageKey]);
+        } catch {
+            // Do not log sensitive lock state
+        }
+    }, [user, appLockKey]);
 
     useEffect(() => {
         if (isLoading) return;
@@ -90,17 +109,15 @@ export const AppLockGate = () => {
     useEffect(() => {
         return subscribeFeatureUpdates(() => {
             if (!user) return;
-            Promise.all([
-                AsyncStorage.getItem(appLockKey),
-                AsyncStorage.getItem(pinStorageKey),
-            ]).then(([enabledRaw, pinRaw]) => {
+            AsyncStorage.getItem(appLockKey).then((enabledRaw) => {
                 const enabled = enabledRaw === "true";
                 setLockEnabled(enabled);
-                setSavedPin(pinRaw);
-                if (!enabled) setIsLocked(false);
+                if (!enabled) {
+                    setIsLocked(false);
+                }
             }).catch(() => {});
         });
-    }, [user, pinStorageKey]);
+    }, [user, appLockKey]);
 
     useEffect(() => {
         const sub = AppState.addEventListener("change", async (nextState) => {
@@ -109,6 +126,9 @@ export const AppLockGate = () => {
             if (!user) return;
 
             if (prevState === "active" && nextState !== "active") {
+                setEnteredPin("");
+                setFirstPin("");
+                currentPinRef.current = "";
                 if (leftActiveAtRef.current === null) {
                     leftActiveAtRef.current = Date.now();
                 }
@@ -136,13 +156,19 @@ export const AppLockGate = () => {
         });
 
         return () => sub.remove();
-    }, [user, refreshLockState]);
+    }, [user, refreshLockState, appLockKey]);
 
     const handleDigitPress = async (digit: string) => {
         if (enteredPin.length >= 4) return;
+        if (lockoutUntil > Date.now()) {
+            const secs = Math.ceil((lockoutUntil - Date.now()) / 1000);
+            setErrorText(`Too many attempts. Wait ${secs}s.`);
+            return;
+        }
         hapticTap("medium");
         const nextPin = enteredPin + digit;
         setEnteredPin(nextPin);
+        currentPinRef.current = nextPin;
         setErrorText("");
 
         if (nextPin.length === 4) {
@@ -151,6 +177,7 @@ export const AppLockGate = () => {
                 setFirstPin(nextPin);
                 setEnteredPin("");
                 setSetupStep("confirm");
+                currentPinRef.current = "";
                 return;
             }
 
@@ -161,25 +188,46 @@ export const AppLockGate = () => {
                     setEnteredPin("");
                     setFirstPin("");
                     setSetupStep("create");
+                    currentPinRef.current = "";
                     return;
                 }
-                await AsyncStorage.setItem(pinStorageKey, nextPin).catch(() => {});
+                await storeUserPin(nextPin, user?.id || "default");
                 hapticTap("celebration");
-                setSavedPin(nextPin);
                 setEnteredPin("");
+                setFirstPin("");
+                setSetupStep("verify");
+                setErrorText("");
+                setFailedAttempts(0);
+                setLockoutUntil(0);
                 setIsLocked(false);
+                currentPinRef.current = "";
                 return;
             }
 
-            if (nextPin === savedPin) {
-                hapticTap("celebration");
-                setEnteredPin("");
-                setErrorText("");
-                setIsLocked(false);
-            } else {
-                triggerShake();
-                setErrorText("Incorrect PIN. Try again.");
-                setEnteredPin("");
+            if (setupStep === "verify") {
+                const isValid = await verifyUserPin(nextPin, user?.id || "default");
+                if (isValid) {
+                    hapticTap("celebration");
+                    setEnteredPin("");
+                    setErrorText("");
+                    setFailedAttempts(0);
+                    setLockoutUntil(0);
+                    setIsLocked(false);
+                    currentPinRef.current = "";
+                } else {
+                    triggerShake();
+                    const nextFails = failedAttempts + 1;
+                    setFailedAttempts(nextFails);
+                    if (nextFails >= MAX_PIN_ATTEMPTS) {
+                        setLockoutUntil(Date.now() + PIN_LOCKOUT_MS);
+                        setFailedAttempts(0);
+                        setErrorText("Too many incorrect PINs. Locked for 30s.");
+                    } else {
+                        setErrorText("Incorrect PIN. Try again.");
+                    }
+                    setEnteredPin("");
+                    currentPinRef.current = "";
+                }
             }
         }
     };
@@ -201,6 +249,7 @@ export const AppLockGate = () => {
                     style: "destructive",
                     onPress: async () => {
                         setIsLocked(false);
+                        setEnteredPin("");
                         await signOut().catch(() => {});
                     },
                 },
@@ -215,10 +264,10 @@ export const AppLockGate = () => {
             ? "Create App Lock PIN"
             : setupStep === "confirm"
             ? "Confirm Your 4-Digit PIN"
-            : "Bubbly is Locked";
+            : "Bydrop is Locked";
     const subText =
         setupStep === "create"
-            ? "Set a 4-digit PIN (shared with Secret Vault) to lock Bubbly"
+            ? "Set a 4-digit PIN (shared with Secret Vault) to lock Bydrop"
             : setupStep === "confirm"
             ? "Re-enter your 4-digit PIN to activate lock protection"
             : "Enter your 4-digit passcode to unlock your chats";

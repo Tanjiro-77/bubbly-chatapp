@@ -14,6 +14,7 @@ import {
     ActivityIndicator,
     Modal,
     Linking,
+    Platform,
     useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,11 +25,15 @@ import { Image } from "expo-image";
 import ScreenWrapper from "../../components/ScreenWrapper";
 import Typo from "../../components/Typo";
 import BackButton from "../../components/BackButton";
+import { SharedMediaSkeleton } from "../../components/SkeletonLoader";
 import { colors, radius, spacingX, spacingY } from "../../constants/theme";
 import { scale, verticalScale } from "../../utils/styling";
 import { getMessages, isSocketConnected, onSocketConnectionChange } from "../../socket/socketEvents";
 import { MessageProps, ResponseProps } from "../../types";
 import { hapticTap } from "../../utils/haptics";
+import { useAuth } from "../../contexts/authContext";
+import { decryptMessagePayload, getOrCreateConversationKey } from "../../utils/e2ee";
+import { downloadAndDecryptE2EEFile } from "../../services/imageService";
 import moment from "moment";
 
 const URL_REGEX = /(https?:\/\/[^\s]+)/g;
@@ -42,10 +47,12 @@ const formatFileSize = (bytes?: number) => {
 
 const SharedMediaScreen = () => {
     const { conversationId, name } = useLocalSearchParams();
+    const { user: currentUser } = useAuth();
     const insets = useSafeAreaInsets();
     const { width: screenWidth, height: screenHeight } = useWindowDimensions();
     const gridItemSize = Math.floor((screenWidth - spacingX._15 * 2 - scale(5) * 2) / 3);
     const [messages, setMessages] = useState<MessageProps[]>([]);
+    const [decryptedUris, setDecryptedUris] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<"media" | "docs" | "links">("media");
     const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
@@ -57,16 +64,74 @@ const SharedMediaScreen = () => {
             return;
         }
 
+        let cancelled = false;
         let fetched = false;
-        const timer = setTimeout(() => setLoading(false), 6000);
-        const handler = (res: ResponseProps) => {
+        const timer = setTimeout(() => {
+            if (!cancelled) setLoading(false);
+        }, 6000);
+        const handler = async (res: ResponseProps) => {
             if ((res as any).conversationId && (res as any).conversationId !== convIdStr) return;
             fetched = true;
             clearTimeout(timer);
-            setLoading(false);
-            if (res.success) {
-                const list = Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.messages) ? res.data.messages : []);
-                setMessages(list);
+            if (!res.success) {
+                if (!cancelled) setLoading(false);
+                return;
+            }
+            const rawList: MessageProps[] = Array.isArray(res.data)
+                ? res.data
+                : Array.isArray(res.data?.messages)
+                ? res.data.messages
+                : [];
+
+            let resolvedList = rawList;
+            const hasEncrypted = rawList.some((m) => m.isEncrypted && m.e2ee?.ciphertext);
+            if (hasEncrypted && currentUser?.id) {
+                try {
+                    const convKey = await getOrCreateConversationKey(convIdStr, currentUser.id, []);
+                    if (convKey) {
+                        resolvedList = rawList.map((m) => {
+                            if (!m.isEncrypted || !m.e2ee?.ciphertext || m.isDeleted) return m;
+                            const plain = decryptMessagePayload(m.e2ee, convKey);
+                            if (!plain) return m;
+                            return {
+                                ...m,
+                                content: plain.content ?? m.content,
+                                type: (plain.type as any) ?? m.type,
+                                attachement: plain.attachement ?? plain.attachmentMeta?.url ?? m.attachement,
+                                attachmentMeta: plain.attachmentMeta
+                                    ? {
+                                          ...(m.attachmentMeta || {}),
+                                          ...plain.attachmentMeta,
+                                          url:
+                                              plain.attachmentMeta.url ||
+                                              m.attachmentMeta?.url ||
+                                              plain.attachement ||
+                                              m.attachement ||
+                                              "",
+                                          name:
+                                              plain.attachmentMeta.name ||
+                                              m.attachmentMeta?.name ||
+                                              "attachment",
+                                          mimeType:
+                                              plain.attachmentMeta.mimeType ||
+                                              m.attachmentMeta?.mimeType ||
+                                              "application/octet-stream",
+                                          size:
+                                              plain.attachmentMeta.size ??
+                                              m.attachmentMeta?.size ??
+                                              0,
+                                      }
+                                    : m.attachmentMeta,
+                                voiceUrl: plain.voiceUrl ?? m.voiceUrl,
+                            };
+                        });
+                    }
+                } catch {}
+            }
+
+            if (!cancelled) {
+                setMessages(resolvedList);
+                setLoading(false);
             }
         };
 
@@ -80,12 +145,15 @@ const SharedMediaScreen = () => {
             getMessages({ conversationId: convIdStr, page: 0, limit: 50 });
         }
 
-        return () => {
+        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
+
+    return () => {
+            cancelled = true;
             clearTimeout(timer);
             unsubConn();
             getMessages(handler, true);
         };
-    }, [conversationId]);
+    }, [conversationId, currentUser?.id]);
 
     // Media list (Images + Videos) — exclude View-Once & deleted messages
     const mediaList = useMemo(() => {
@@ -93,6 +161,7 @@ const SharedMediaScreen = () => {
             m =>
                 !m.isDeleted &&
                 !m.isViewOnce &&
+                !m.attachmentMeta?.isViewOnce &&
                 (m.type === "image" ||
                     m.type === "video" ||
                     (m.attachement &&
@@ -107,6 +176,7 @@ const SharedMediaScreen = () => {
             m =>
                 !m.isDeleted &&
                 !m.isViewOnce &&
+                !m.attachmentMeta?.isViewOnce &&
                 (m.type === "file" ||
                     (m.attachement &&
                         m.type !== "image" &&
@@ -115,6 +185,39 @@ const SharedMediaScreen = () => {
                         !m.attachmentMeta?.mimeType?.startsWith("video/")))
         );
     }, [messages]);
+
+    useEffect(() => {
+        const encryptedMedia = [...mediaList, ...docsList].filter(
+            (m) => m.attachmentMeta?.fileKey && m.attachmentMeta?.fileNonce && !decryptedUris[m.id]
+        );
+        if (encryptedMedia.length === 0) return;
+
+        let cancelled = false;
+        (async () => {
+            for (const m of encryptedMedia.slice(0, 30)) {
+                if (cancelled) return;
+                const remoteUrl = m.attachmentMeta?.url || m.attachement;
+                const fk = m.attachmentMeta?.fileKey;
+                const fn = m.attachmentMeta?.fileNonce;
+                if (!remoteUrl || !fk || !fn) continue;
+                const plainUri = await downloadAndDecryptE2EEFile(
+                    remoteUrl,
+                    fk,
+                    fn,
+                    m.attachmentMeta?.mimeType || "application/octet-stream"
+                );
+                if (!cancelled && plainUri) {
+                    setDecryptedUris((prev) => (prev[m.id] ? prev : { ...prev, [m.id]: plainUri }));
+                }
+            }
+        })();
+
+        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
+
+    return () => {
+            cancelled = true;
+        };
+    }, [mediaList, docsList, decryptedUris]);
 
     // Links list
     const linksList = useMemo(() => {
@@ -161,14 +264,18 @@ const SharedMediaScreen = () => {
     };
 
     const renderMediaItem = useCallback(({ item }: { item: MessageProps }) => {
-        const uri = item.attachmentMeta?.url || item.attachement;
-        if (!uri) return null;
+        const isEncBlob = Boolean(item.attachmentMeta?.fileKey && item.attachmentMeta?.fileNonce);
+        const uri = isEncBlob ? decryptedUris[item.id] : (item.attachmentMeta?.url || item.attachement);
+        if (!uri && !isEncBlob) return null;
         const isVideo = item.type === "video" || item.attachmentMeta?.mimeType?.startsWith("video/");
-        return (
+        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
+
+    return (
             <TouchableOpacity
                 style={[styles.gridItem, { width: gridItemSize, height: gridItemSize }]}
                 activeOpacity={0.8}
                 onPress={() => {
+                    if (!uri) return;
                     hapticTap("medium");
                     if (isVideo) {
                         Linking.openURL(uri).catch(() => BubblyAlert.alert("Error", "Could not open video."));
@@ -177,7 +284,13 @@ const SharedMediaScreen = () => {
                     }
                 }}
             >
-                <Image source={{ uri }} style={styles.gridImage} contentFit="cover" />
+                {uri ? (
+                    <Image source={{ uri }} style={styles.gridImage} contentFit="cover" />
+                ) : (
+                    <View style={[styles.gridImage, { alignItems: "center", justifyContent: "center", backgroundColor: colors.neutral100 }]}>
+                        <ActivityIndicator size="small" color={colors.primaryDark} />
+                    </View>
+                )}
                 {isVideo && (
                     <View style={{ position: "absolute", top: 6, right: 6, backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 12, padding: 4 }}>
                         <Icons.Play size={14} color="#fff" weight="fill" />
@@ -185,19 +298,28 @@ const SharedMediaScreen = () => {
                 )}
             </TouchableOpacity>
         );
-    }, [gridItemSize]);
+    }, [gridItemSize, decryptedUris]);
 
     const renderDocItem = useCallback(({ item }: { item: MessageProps }) => {
-        const uri = item.attachmentMeta?.url || item.attachement;
+        const isEncBlob = Boolean(item.attachmentMeta?.fileKey && item.attachmentMeta?.fileNonce);
+        const uri = isEncBlob ? decryptedUris[item.id] : (item.attachmentMeta?.url || item.attachement);
         const fileName = item.attachmentMeta?.name || "Document";
         const fileSize = formatFileSize(item.attachmentMeta?.size);
         const dateStr = moment(item.createdAt).format("MMM D, YYYY");
 
-        return (
+        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
+
+    return (
             <TouchableOpacity
                 style={styles.docRow}
                 activeOpacity={0.7}
-                onPress={() => handleOpenDoc(uri)}
+                onPress={() => {
+                    if (!uri) {
+                        BubblyAlert.alert("Decrypting", "Please wait a moment while this encrypted file decrypts.");
+                        return;
+                    }
+                    handleOpenDoc(uri);
+                }}
             >
                 <View style={styles.docIconWrap}>
                     <Icons.FileText size={verticalScale(22)} color={colors.primaryDark} weight="fill" />
@@ -222,7 +344,9 @@ const SharedMediaScreen = () => {
             domain = parsed.hostname;
         } catch (_) {}
 
-        return (
+        const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
+
+    return (
             <TouchableOpacity
                 style={styles.linkCard}
                 activeOpacity={0.7}
@@ -246,6 +370,8 @@ const SharedMediaScreen = () => {
             </TouchableOpacity>
         );
     }, []);
+
+    const mediaKeyExtractor = useCallback((item: { id: string }) => item.id, []);
 
     return (
         <ScreenWrapper backgroundColor={colors.white} style={{ backgroundColor: colors.white }}>
@@ -307,12 +433,7 @@ const SharedMediaScreen = () => {
             </View>
 
             {loading ? (
-                <View style={styles.centerContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                    <Typo size={13} color={colors.neutral400} style={{ marginTop: spacingY._10 }}>
-                        Loading shared media...
-                    </Typo>
-                </View>
+                <SharedMediaSkeleton tab={activeTab} />
             ) : activeTab === "media" ? (
                 mediaList.length === 0 ? (
                     <View style={styles.centerContainer}>
@@ -329,11 +450,15 @@ const SharedMediaScreen = () => {
                 ) : (
                     <FlatList
                         data={mediaList}
-                        keyExtractor={item => item.id}
+                        keyExtractor={mediaKeyExtractor}
                         numColumns={3}
                         renderItem={renderMediaItem}
                         contentContainerStyle={styles.gridContainer}
                         columnWrapperStyle={styles.columnWrapper}
+                        initialNumToRender={15}
+                        maxToRenderPerBatch={12}
+                        windowSize={9}
+                        removeClippedSubviews={Platform.OS === "android"}
                     />
                 )
             ) : activeTab === "docs" ? (
@@ -352,9 +477,13 @@ const SharedMediaScreen = () => {
                 ) : (
                     <FlatList
                         data={docsList}
-                        keyExtractor={item => item.id}
+                        keyExtractor={mediaKeyExtractor}
                         renderItem={renderDocItem}
                         contentContainerStyle={styles.listContainer}
+                        initialNumToRender={12}
+                        maxToRenderPerBatch={10}
+                        windowSize={9}
+                        removeClippedSubviews={Platform.OS === "android"}
                     />
                 )
             ) : (
@@ -373,9 +502,13 @@ const SharedMediaScreen = () => {
                 ) : (
                     <FlatList
                         data={linksList}
-                        keyExtractor={item => item.id}
+                        keyExtractor={mediaKeyExtractor}
                         renderItem={renderLinkItem}
                         contentContainerStyle={styles.listContainer}
+                        initialNumToRender={12}
+                        maxToRenderPerBatch={10}
+                        windowSize={9}
+                        removeClippedSubviews={Platform.OS === "android"}
                     />
                 )
             )}

@@ -41,6 +41,7 @@ export interface UserProps {
     text?: string;
     updatedAt?: string | null;
   };
+  isModerator?: boolean;
 }
 
 export interface UserDataProps {
@@ -112,6 +113,10 @@ export type AuthContextProps = {
   signOut: () => Promise<void>;
 
   updateToken: (token: string) => Promise<void>;
+
+  needsKeyBackupRestore?: boolean;
+  markKeyBackupRestored?: () => void;
+  dismissKeyBackupRestore?: (startFresh?: boolean) => Promise<void>;
 };
 
 export type ScreenWrapperProps = {
@@ -181,6 +186,12 @@ export type ConversationListItemProps = {
   isSelectionMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (id: string) => void;
+  isArchived?: boolean;
+  onSwipePin?: (item: ConversationProps) => void;
+  onSwipeToggleRead?: (item: ConversationProps) => void;
+  onSwipeMute?: (item: ConversationProps) => void;
+  onSwipeArchive?: (item: ConversationProps) => void;
+  openSwipeRef?: { current: { id: string; close: () => void } | null };
 };
 
 export type ConversationProps = {
@@ -223,7 +234,8 @@ export type ConversationProps = {
     | "video"
     | "call"
     | "poll"
-    | "checklist";
+    | "checklist"
+    | "gif";
 
     attachement?: string;
     attachmentMeta?: AttachmentMetaProps;
@@ -305,6 +317,11 @@ export type AttachmentMetaProps = {
   isViewOnce?: boolean;
   fileKey?: string;
   fileNonce?: string;
+  isSticker?: boolean;
+  stickerShape?: "circle" | "rounded" | "squircle" | "star" | "heart";
+  stickerCaption?: string;
+  stickerCaptionColor?: string;
+  stickerCaptionOutline?: boolean;
 };
 
 // Alias used by MessageProps
@@ -358,7 +375,8 @@ export type MessageType =
   | "call"
   | "poll"
   | "announcement"
-  | "checklist";
+  | "checklist"
+  | "gif";
 
 // ─────────────────────────────────────────────
 // CALL MESSAGE META
@@ -411,6 +429,13 @@ export type ChecklistProps = {
   items: ChecklistItemProps[];
 };
 
+export type CardStateProps = {
+  checklistCompleted?: Record<string, boolean>;
+  splitPaid?: Record<string, boolean>;
+  eventRsvp?: Record<string, "going" | "maybe" | "declined">;
+  wyrVotes?: Record<string, "A" | "B">;
+};
+
 // ─────────────────────────────────────────────
 // MESSAGE
 // ─────────────────────────────────────────────
@@ -450,6 +475,8 @@ export interface MessageProps {
   poll?: PollProps | null;
 
   checklist?: ChecklistProps | null;
+
+  cardState?: CardStateProps | null;
 
   reactions: ReactionProps[];
 
@@ -571,8 +598,11 @@ export type StoryItemProps = {
 
   text?: string;
   backgroundColor?: string;
+  gradientColors?: string[];
   mediaUrl?: string;
   fontStyle?: string;
+  textAlign?: "left" | "center" | "right";
+  fontSizeMode?: "small" | "medium" | "large";
   sticker?: string;
 
   viewers: StoryViewerProps[];

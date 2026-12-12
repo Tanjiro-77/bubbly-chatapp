@@ -163,7 +163,7 @@ const Register = () => {
                                         }
                                     />
                                     <Typo size={11} color={colors.neutral400} style={{ marginLeft: 4 }}>
-                                        Required so contacts using Bubbly can discover you
+                                        Required so contacts using Bydrop can discover you
                                     </Typo>
                                 </View>
 

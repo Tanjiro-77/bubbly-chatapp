@@ -4,17 +4,12 @@ import Conversation from "../modals/Conversation";
 import { generateToken } from "../utils/token";
 
 export function registerUserEvents(io: SocketIOServer, socket: Socket) {
-    socket.on('testSocket', (data) => {
-        socket.emit('testSocket', { msg: "its working!!!" });
-    });
-
     socket.on("updateProfile", async (data: {
         name?: string;
         avatar?: string;
         customStatus?: { emoji?: string; text?: string };
         theme?: { mode?: string; accent?: string; bubbleStyle?: string };
     }) => {
-        console.log('updateprofile event:', data);
 
         try {
             const userId = socket.data.userId;
@@ -68,9 +63,10 @@ export function registerUserEvents(io: SocketIOServer, socket: Socket) {
                 }
             }
 
-            const updatedUser = await User.findByIdAndUpdate(userId, updateData, { new: true });
+            const updatedUser = await User.findByIdAndUpdate(userId, updateData, { new: true })
+                .select("_id name email avatar phoneNumber customStatus theme tokenVersion isDeleted");
 
-            if (!updatedUser) {
+            if (!updatedUser || updatedUser.isDeleted) {
                 return socket.emit('updateProfile', {
                     success: false, msg: "User not found"
                 });
@@ -136,8 +132,8 @@ export function registerUserEvents(io: SocketIOServer, socket: Socket) {
             }
 
             const users = await User.find(
-                { _id: { $in: Array.from(knownUserIds) } },
-                { password: 0 }
+                { _id: { $in: Array.from(knownUserIds) }, isDeleted: { $ne: true } },
+                { _id: 1, name: 1, email: 1, phoneNumber: 1, avatar: 1 }
             ).sort({ name: 1 }).lean();
 
             const contacts = users.map((u) => ({

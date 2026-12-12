@@ -47,6 +47,17 @@ export function startScheduledMessageWorker() {
                         location: lockedItem.location,
                         voiceUrl: lockedItem.voiceUrl,
                         voiceDuration: lockedItem.voiceDuration ?? undefined,
+                        isEncrypted: lockedItem.isEncrypted,
+                        e2ee:
+                            lockedItem.isEncrypted && lockedItem.e2ee?.iv && lockedItem.e2ee?.ciphertext
+                                ? {
+                                      v: Number(lockedItem.e2ee.v || 1),
+                                      alg: String(lockedItem.e2ee.alg || "x25519-xsalsa20poly1305"),
+                                      iv: String(lockedItem.e2ee.iv),
+                                      ciphertext: String(lockedItem.e2ee.ciphertext),
+                                      keyVersion: typeof lockedItem.e2ee.keyVersion === "number" ? lockedItem.e2ee.keyVersion : 1,
+                                  }
+                                : null,
                     });
                 } catch (error: any) {
                     lockedItem.status = "failed";

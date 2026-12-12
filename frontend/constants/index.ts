@@ -1,6 +1,18 @@
-export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "") ||
-  "https://bubbly-chatapp.onrender.com";
+const DEFAULT_PROD_API_URL = "https://bubbly-chatapp.onrender.com";
+
+function resolveApiUrl(): string {
+  const raw = (process.env.EXPO_PUBLIC_API_URL || "").trim().replace(/\/$/, "");
+  if (!raw) return DEFAULT_PROD_API_URL;
+
+  const isRelease = typeof __DEV__ !== "undefined" && !__DEV__;
+  if (isRelease && raw.toLowerCase().startsWith("http://")) {
+    // Release builds must never transmit credentials or traffic over cleartext HTTP
+    return DEFAULT_PROD_API_URL;
+  }
+  return raw;
+}
+
+export const API_URL = resolveApiUrl();
 
 export const CLOUDINARY_CLOUD_NAME =
   process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME || "dafb37rpe";

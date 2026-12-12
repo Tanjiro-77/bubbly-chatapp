@@ -10,6 +10,7 @@ import Conversation from "../modals/Conversation";
 import { getMembership, areBlocked, canSendInGroup, filterBlockedDirect } from "../utils/permissions";
 import { assertRateLimit } from "../utils/rateLimit";
 import { createAndBroadcastMessage } from "../services/messageService";
+import { stripHtmlTags } from "../utils/sanitize";
 import { getIO, userRoom } from "./io";
 
 async function hydrateStoryViewers(viewers: any[]) {
@@ -205,6 +206,17 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
             if (data.targetMessageId && !isValidObjectId(data.targetMessageId)) throw new Error("Invalid message ID");
             if (data.targetConversationId && !isValidObjectId(data.targetConversationId)) throw new Error("Invalid conversation ID");
 
+            if (data.targetConversationId) {
+                const isMember = await Conversation.exists({ _id: data.targetConversationId, participants: userId });
+                if (!isMember) throw new Error("Not authorized to report this conversation");
+            }
+            if (data.targetMessageId) {
+                const msg = await Message.findById(data.targetMessageId).select("conversationId").lean();
+                if (!msg) throw new Error("Message not found");
+                const isMember = await Conversation.exists({ _id: msg.conversationId, participants: userId });
+                if (!isMember) throw new Error("Not authorized to report this message");
+            }
+
             const report = await Report.create({
                 reporterId: userId,
                 targetType,
@@ -222,8 +234,13 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
 
     socket.on("moderator:listReports", async () => {
         try {
-            const me = await User.findById(userId).select("isModerator").lean();
-            if (!me?.isModerator) {
+            const me = await User.findById(userId).select("isModerator isDeleted").lean();
+            const allowlist = (process.env.ADMIN_USER_IDS || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
+            const allowOk = allowlist.length === 0 || allowlist.includes(userId.toString());
+            if (!me || (me as any).isDeleted || !me.isModerator || !allowOk) {
                 socket.emit("moderator:listReports", { success: false, msg: "Forbidden" });
                 return;
             }
@@ -236,27 +253,100 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
         }
     });
 
-    socket.on("saveMessage", async (data: { messageId: string; save: boolean }) => {
+    socket.on("moderator:updateReportStatus", async (data: {
+        reportId: string;
+        status: "open" | "reviewed" | "actioned" | "dismissed";
+        moderatorNote?: string;
+    }) => {
+        try {
+            const me = await User.findById(userId).select("isModerator isDeleted").lean();
+            const allowlist = (process.env.ADMIN_USER_IDS || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean);
+            const allowOk = allowlist.length === 0 || allowlist.includes(userId.toString());
+            if (!me || (me as any).isDeleted || !me.isModerator || !allowOk) {
+                socket.emit("moderator:updateReportStatus", { success: false, msg: "Forbidden" });
+                return;
+            }
+            if (!data?.reportId || !isValidObjectId(data.reportId)) {
+                socket.emit("moderator:updateReportStatus", { success: false, msg: "Invalid report ID" });
+                return;
+            }
+            const allowedStatuses = ["open", "reviewed", "actioned", "dismissed"] as const;
+            const nextStatus = allowedStatuses.find((s) => s === data.status);
+            if (!nextStatus) {
+                socket.emit("moderator:updateReportStatus", { success: false, msg: "Invalid report status" });
+                return;
+            }
+            const update: Record<string, any> = { status: nextStatus };
+            if (typeof data.moderatorNote === "string") {
+                update.moderatorNote = stripHtmlTags(data.moderatorNote, 500);
+            }
+            const updated = await Report.findByIdAndUpdate(data.reportId, { $set: update }, { new: true })
+                .populate("reporterId", "name email")
+                .lean();
+            if (!updated) {
+                socket.emit("moderator:updateReportStatus", { success: false, msg: "Report not found" });
+                return;
+            }
+            socket.emit("moderator:updateReportStatus", { success: true, data: updated });
+        } catch {
+            socket.emit("moderator:updateReportStatus", { success: false, msg: "Failed to update report" });
+        }
+    });
+
+    socket.on("saveMessage", async (data: { messageId: string; save?: boolean; note?: string }) => {
         try {
             if (!data?.messageId || !isValidObjectId(data.messageId)) {
                 throw new Error("Message not found");
             }
-            const shouldSave = Boolean(data.save);
+            const shouldSave = data.save !== false;
             const message = await Message.findById(data.messageId);
-            if (!message) throw new Error("Message not found");
+            if (!message || (message as any).isDeleted) throw new Error("Message not found");
             const { isMember } = await getMembership(message.conversationId.toString(), userId);
             if (!isMember) throw new Error("Not allowed");
+
             if (shouldSave) {
-                await SavedMessage.updateOne(
+                const hasNote = typeof data.note === "string";
+                const cleanNote = hasNote ? stripHtmlTags(data.note!, 200) : undefined;
+                const updateOps: Record<string, any> = {
+                    $setOnInsert: {
+                        userId,
+                        messageId: message._id,
+                        conversationId: message.conversationId,
+                    },
+                };
+                if (cleanNote !== undefined) {
+                    updateOps.$set = { note: cleanNote };
+                }
+                const savedDoc: any = await SavedMessage.findOneAndUpdate(
                     { userId, messageId: message._id },
-                    { userId, messageId: message._id, conversationId: message.conversationId },
-                    { upsert: true }
-                );
+                    updateOps,
+                    { upsert: true, new: true }
+                ).lean();
+                const savedNote = typeof savedDoc?.note === "string" ? savedDoc.note : "";
+                socket.emit("saveMessage", {
+                    success: true,
+                    data: { messageId: data.messageId, saved: true, note: savedNote },
+                });
+                io.to(userRoom(userId)).emit("messageSaved", {
+                    messageId: data.messageId,
+                    saved: true,
+                    note: savedNote,
+                });
             } else {
                 await SavedMessage.deleteOne({ userId, messageId: message._id });
+                socket.emit("saveMessage", {
+                    success: true,
+                    data: { messageId: data.messageId, saved: false, note: "" },
+                });
+                io.to(userRoom(userId)).emit("messageSaved", {
+                    messageId: data.messageId,
+                    saved: false,
+                    note: "",
+                });
             }
-            socket.emit("saveMessage", { success: true, data: { messageId: data.messageId, saved: shouldSave } });
-            io.to(socket.id).emit("messageSaved", { messageId: data.messageId, saved: shouldSave });
         } catch (error: any) {
             socket.emit("saveMessage", { success: false, msg: error.message || "Failed to save message" });
         }
@@ -266,23 +356,40 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
         try {
             const items = await SavedMessage.find({ userId })
                 .sort({ createdAt: -1 })
+                .limit(100)
                 .populate({
                     path: "messageId",
                     populate: { path: "senderId", select: "name avatar" },
                 })
                 .populate({ path: "conversationId", select: "name type avatar participants" })
                 .lean();
-            const now = new Date();
-            let filtered = items.filter((item: any) =>
-                item.messageId
-                && !item.messageId.isDeleted
-                && (!item.messageId.expiresAt || new Date(item.messageId.expiresAt) > now)
+            const convIds = Array.from(
+                new Set(
+                    items
+                        .map((item: any) =>
+                            (item.conversationId?._id || item.conversationId || item.messageId?.conversationId)?.toString?.()
+                        )
+                        .filter(Boolean)
+                )
             );
+            const memberConvs = convIds.length > 0
+                ? await Conversation.find({ _id: { $in: convIds }, participants: userId }).select("_id").lean()
+                : [];
+            const memberSet = new Set(memberConvs.map((c: any) => c._id.toString()));
+
+            const now = new Date();
+            let filtered = items.filter((item: any) => {
+                if (!item.messageId || item.messageId.isDeleted) return false;
+                if (item.messageId.expiresAt && new Date(item.messageId.expiresAt) <= now) return false;
+                const cid = (item.conversationId?._id || item.conversationId || item.messageId?.conversationId)?.toString?.();
+                return Boolean(cid && memberSet.has(cid));
+            });
             if (data?.query) {
-                const q = data.query.toLowerCase();
+                const q = String(data.query).toLowerCase();
                 filtered = filtered.filter((item: any) =>
                     (item.messageId?.content || "").toLowerCase().includes(q)
                     || (item.messageId?.attachmentMeta?.name || "").toLowerCase().includes(q)
+                    || (item.note || "").toLowerCase().includes(q)
                 );
             }
             socket.emit("getSavedMessages", { success: true, data: filtered });
@@ -297,6 +404,15 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
         sendAt: string;
         timezone?: string;
         id?: string;
+        // E2EE fields for encrypted scheduled messages
+        isEncrypted?: boolean;
+        e2ee?: {
+            v: number;
+            alg: string;
+            iv: string;
+            ciphertext: string;
+            keyVersion?: number;
+        } | null;
     }) => {
         try {
             const { conversation, isMember } = await getMembership(data?.conversationId, userId);
@@ -307,14 +423,22 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
             if (!canSendInGroup(conversation, userId)) {
                 throw new Error("Only admins can send messages in this group");
             }
-            const trimmedContent = typeof data?.content === "string" ? data.content.trim() : "";
-            if (!trimmedContent || trimmedContent.length > 5000) {
+            // Validate E2EE fields if encrypted
+            const isEncrypted = Boolean(data.isEncrypted && data.e2ee?.ciphertext && data.e2ee?.iv);
+            if (data.isEncrypted && !isEncrypted) {
+                throw new Error("Encrypted scheduled message requires valid e2ee ciphertext and iv");
+            }
+            const rawContent = typeof data?.content === "string" ? data.content.trim() : "";
+            // Enforce zero-knowledge: never store plaintext content when message is E2EE
+            const trimmedContent = isEncrypted ? "" : rawContent;
+            if (!isEncrypted && (!trimmedContent || trimmedContent.length > 5000)) {
                 throw new Error("Scheduled message text must be between 1 and 5,000 characters");
             }
             const sendAt = new Date(data.sendAt);
             if (Number.isNaN(sendAt.getTime()) || sendAt.getTime() < Date.now() + 15_000) {
                 throw new Error("Pick a time at least 15 seconds in the future");
             }
+
             if (data.id) {
                 if (!isValidObjectId(data.id)) throw new Error("Invalid scheduled message ID");
                 const existing = await ScheduledMessage.findOne({ _id: data.id, senderId: userId, status: "pending" });
@@ -324,6 +448,7 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
                 existing.content = trimmedContent;
                 existing.sendAt = sendAt;
                 existing.timezone = data.timezone || existing.timezone;
+                // Preserve existing E2EE fields on edit (can't change encryption status after scheduling)
                 await existing.save();
                 socket.emit("scheduleMessage", { success: true, data: existing });
                 return;
@@ -336,6 +461,14 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
                 sendAt,
                 timezone: data.timezone || "UTC",
                 status: "pending",
+                isEncrypted,
+                e2ee: isEncrypted ? {
+                    v: Number(data.e2ee?.v || 1),
+                    alg: String(data.e2ee?.alg || "x25519-xsalsa20poly1305"),
+                    iv: String(data.e2ee?.iv),
+                    ciphertext: String(data.e2ee?.ciphertext),
+                    keyVersion: typeof data.e2ee?.keyVersion === "number" ? data.e2ee.keyVersion : 1,
+                } : undefined,
             });
             socket.emit("scheduleMessage", { success: true, data: created });
         } catch (error: any) {
@@ -383,8 +516,11 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
         type: "text" | "image" | "video";
         text?: string;
         backgroundColor?: string;
+        gradientColors?: string[];
         mediaUrl?: string;
         fontStyle?: string;
+        textAlign?: string;
+        fontSizeMode?: string;
         sticker?: string;
         hiddenFrom?: string[];
     }) => {
@@ -392,24 +528,50 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
             assertRateLimit(`story:${userId}`, 20, 60_000);
             if (!["text", "image", "video"].includes(data.type)) throw new Error("Invalid story type");
             if (data.type === "text" && !data.text?.trim()) throw new Error("Enter status text");
-            if ((data.type === "image" || data.type === "video") && (!data.mediaUrl || !/^https?:\/\/.+/i.test(data.mediaUrl.trim()))) {
-                throw new Error("Valid media URL is required");
+            if ((data.type === "image" || data.type === "video") && (!data.mediaUrl || !/^https:\/\/.+/i.test(data.mediaUrl.trim()))) {
+                throw new Error("Valid HTTPS media URL is required");
             }
-            const safeHiddenFrom = Array.isArray(data.hiddenFrom)
-                ? data.hiddenFrom.filter((id) => typeof id === "string" && isValidObjectId(id))
-                : [];
+            const mePrivacyDoc: any = !Array.isArray(data.hiddenFrom)
+                ? await User.findById(userId).select("privacy.storyHiddenFrom").lean()
+                : null;
+            const rawHiddenIds = Array.isArray(data.hiddenFrom)
+                ? data.hiddenFrom
+                : (mePrivacyDoc?.privacy?.storyHiddenFrom || []).map((id: any) => id.toString());
+            const safeHiddenFrom = Array.from(
+                new Set(rawHiddenIds.filter((id: any) => typeof id === "string" && isValidObjectId(id)))
+            ).slice(0, 500);
             const allowedFonts = ["classic", "serif", "mono", "neon"];
             const safeFontStyle = typeof data.fontStyle === "string" && allowedFonts.includes(data.fontStyle)
                 ? data.fontStyle
                 : "classic";
+            const allowedAligns = ["left", "center", "right"] as const;
+            const safeTextAlign: "left" | "center" | "right" =
+                allowedAligns.find((a) => a === data.textAlign) || "center";
+            const allowedSizes = ["small", "medium", "large"] as const;
+            const safeFontSizeMode: "small" | "medium" | "large" =
+                allowedSizes.find((s) => s === data.fontSizeMode) || "medium";
             const safeSticker = typeof data.sticker === "string" ? data.sticker.trim().slice(0, 48) : "";
+            const hexRe = /^#[0-9a-fA-F]{3,8}$/;
+            const safeGradientColors = Array.isArray(data.gradientColors)
+                ? data.gradientColors
+                      .filter((c): c is string => typeof c === "string" && hexRe.test(c.trim()))
+                      .slice(0, 4)
+                      .map((c) => c.trim())
+                : [];
+            const safeBg =
+                typeof data.backgroundColor === "string" && hexRe.test(data.backgroundColor.trim())
+                    ? data.backgroundColor.trim()
+                    : safeGradientColors[0] || "#1c1917";
             const story = await Story.create({
                 userId,
                 type: data.type,
                 text: (data.text || "").slice(0, 500),
-                backgroundColor: data.backgroundColor || "#1c1917",
+                backgroundColor: safeBg,
+                gradientColors: safeGradientColors,
                 mediaUrl: data.mediaUrl ? data.mediaUrl.trim() : "",
                 fontStyle: safeFontStyle,
+                textAlign: safeTextAlign,
+                fontSizeMode: safeFontSizeMode,
                 sticker: safeSticker,
                 hiddenFrom: safeHiddenFrom,
                 expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -590,15 +752,21 @@ export function registerAppEvents(io: SocketIOServer, socket: Socket) {
             if (authorId === userId) {
                 throw new Error("You cannot reply to your own story");
             }
-            const author: any = await User.findById(authorId).select("privacy blockedUsers").lean();
+            const author: any = await User.findById(authorId).select("privacy blockedUsers isDeleted").lean();
+            if (!author || author.isDeleted) {
+                throw new Error("User unavailable");
+            }
             if (!(await canAccessStory(story, userId, authorId, author))) {
                 throw new Error("You cannot message this user");
             }
-            const replyText = typeof data.content === "string"
+            const replyText = (typeof data.content === "string"
                 ? data.content
                 : typeof data.text === "string"
                 ? data.text
-                : "";
+                : "").trim().slice(0, 5000);
+            if (!replyText) {
+                throw new Error("Reply text cannot be empty");
+            }
             let conversation = await Conversation.findOne({
                 type: "direct",
                 participants: { $all: [userId, authorId], $size: 2 },

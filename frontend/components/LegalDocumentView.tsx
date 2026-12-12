@@ -67,7 +67,7 @@ const renderHighlightIcon = (icon: LegalHighlight["icon"]) => {
 };
 
 /**
- * Shared layout for Bubbly's Play Store Privacy Policy and Security & Data Safety pages.
+ * Shared layout for Bydrop's Play Store Privacy Policy and Security & Data Safety pages.
  */
 const LegalDocumentView: React.FC<LegalDocumentViewProps> = ({
     badgeLabel,
@@ -148,7 +148,7 @@ const LegalDocumentView: React.FC<LegalDocumentViewProps> = ({
                         {subtitle}
                     </Typo>
                     <Typo size={11.5} fontWeight="600" color={colors.primary}>
-                        Effective: {lastUpdated} · Bubbly v{appVersion}
+                        Effective: {lastUpdated} · Bydrop v{appVersion}
                     </Typo>
                 </View>
 
@@ -293,7 +293,7 @@ const LegalDocumentView: React.FC<LegalDocumentViewProps> = ({
 
                         <View style={styles.footer}>
                             <Typo size={11.5} color={colors.neutral400}>
-                                Bubbly · Package com.arnav5569.chat · Developed by Arnav
+                                Bydrop · Package com.bydrop.chat · Developed by Arnav
                             </Typo>
                         </View>
                     </ScrollView>

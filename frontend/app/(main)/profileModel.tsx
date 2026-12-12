@@ -126,7 +126,7 @@ const ProfileModal = () => {
 
     const showLogoutAlert = () => {
         hapticTap("warning");
-        BubblyAlert.alert("Sign Out", "Are you sure you want to sign out of Bubbly?", [
+        BubblyAlert.alert("Sign Out", "Are you sure you want to sign out of Bydrop?", [
             { text: "Cancel", style: 'cancel' },
             { text: "Sign Out", onPress: handleLogout, style: 'destructive' }
         ]);
@@ -210,7 +210,7 @@ const ProfileModal = () => {
                             Account & Profile
                         </Typo>
                         <Typo size={11} color={colors.neutral400} fontWeight="500" textProps={{ numberOfLines: 1 }}>
-                            Bubbly v{APP_VERSION} Profile
+                            Bydrop v{APP_VERSION} Profile
                         </Typo>
                     </View>
                     <View style={{ width: verticalScale(36) }} />
@@ -246,12 +246,12 @@ const ProfileModal = () => {
 
                         <View style={styles.userInfo}>
                             <Typo size={22} fontWeight="800" color={colors.neutral900} textProps={{ numberOfLines: 1 }} style={{ textAlign: 'center', maxWidth: '100%' }}>
-                                {userData.name || "Bubbly User"}
+                                {userData.name || "Bydrop User"}
                             </Typo>
                             <View style={styles.statusPill}>
                                 <View style={styles.onlineDot} />
                                 <Typo size={12} color={colors.neutral600} fontWeight="600" style={{ flexShrink: 1 }} textProps={{ numberOfLines: 1, ellipsizeMode: 'tail' }}>
-                                    Active on Bubbly · {userData.email}
+                                    Active on Bydrop · {userData.email}
                                 </Typo>
                             </View>
                         </View>
@@ -354,7 +354,7 @@ const ProfileModal = () => {
                                 }
                             />
                             <Typo size={11} color={colors.neutral400} style={{ marginLeft: 6 }}>
-                                Required so phone contacts can discover you on Bubbly
+                                Required so phone contacts can discover you on Bydrop
                             </Typo>
                         </View>
 
@@ -442,16 +442,16 @@ const ProfileModal = () => {
                         <Pressable
                             onPress={async () => {
                                 hapticTap("success");
-                                const inviteUrl = user?.id ? `https://bubbly.app/u/${user.id}` : "https://bubbly.app";
+                                const inviteUrl = user?.id ? `https://bydrop.app/u/${user.id}` : "https://bydrop.app";
                                 const card = [
-                                    `💛 ${userData.name || "Bubbly User"}`,
+                                    `💛 ${userData.name || "Bydrop User"}`,
                                     statusText ? `${statusEmoji || "💬"} ${statusText}` : "",
                                     bio.trim() ? `📝 ${bio.trim()}` : "",
                                     userData.email ? `✉️ ${userData.email}` : "",
                                     `🔗 ${inviteUrl}`,
                                 ].filter(Boolean).join("\n");
                                 await Clipboard.setStringAsync(card).catch(() => {});
-                                BubblyAlert.alert("Copied ✨", "Your Bubbly profile card was copied to clipboard!");
+                                BubblyAlert.alert("Copied ✨", "Your Bydrop profile card was copied to clipboard!");
                             }}
                             style={({ pressed }) => [
                                 styles.actionCard,
@@ -471,7 +471,7 @@ const ProfileModal = () => {
                                         Copy Profile Card
                                     </Typo>
                                     <Typo size={12} color={colors.neutral400} textProps={{ numberOfLines: 1 }}>
-                                        Copy name, bio, status & Bubbly link
+                                        Copy name, bio, status & Bydrop link
                                     </Typo>
                                 </View>
                             </View>
@@ -567,7 +567,7 @@ const ProfileModal = () => {
                                 </View>
                                 <View style={styles.actionTextWrap}>
                                     <Typo size={15} fontWeight="700" color={colors.neutral800} textProps={{ numberOfLines: 1 }}>
-                                        How to Use Bubbly
+                                        How to Use Bydrop
                                     </Typo>
                                     <Typo size={12} color={colors.neutral400} textProps={{ numberOfLines: 1 }}>
                                         Replay interactive onboarding guide
@@ -581,7 +581,7 @@ const ProfileModal = () => {
                             />
                         </Pressable>
 
-                        {/* About Bubbly */}
+                        {/* About Bydrop */}
                         <Pressable
                             onPress={() => router.push("/(main)/about")}
                             style={({ pressed }) => [
@@ -599,7 +599,7 @@ const ProfileModal = () => {
                                 </View>
                                 <View style={styles.actionTextWrap}>
                                     <Typo size={15} fontWeight="700" color={colors.neutral800} textProps={{ numberOfLines: 1 }}>
-                                        About Bubbly v{APP_VERSION}
+                                        About Bydrop v{APP_VERSION}
                                     </Typo>
                                     <Typo size={12} color={colors.neutral400} textProps={{ numberOfLines: 1 }}>
                                         Build info, credits & terms

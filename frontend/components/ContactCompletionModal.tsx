@@ -58,10 +58,10 @@ export const ContactCompletionModal = () => {
         : "Complete Contact Info";
 
     const subtitle = isEmailUserMissingPhone
-        ? "You signed in with your email. Add your phone number so friends on Bubbly can find you via contact sync."
+        ? "You signed in with your email. Add your phone number so friends on Bydrop can find you via contact sync."
         : isPhoneUserMissingEmail
         ? "You signed in with your phone number. Add your email address to keep your account protected and synced."
-        : "Both your phone number and email address are required so friends can discover you on Bubbly.";
+        : "Both your phone number and email address are required so friends can discover you on Bydrop.";
 
     const handleSave = async () => {
         const finalPhone = needsPhone ? phoneNumber.trim() : (user?.phoneNumber || "").trim();
@@ -72,7 +72,7 @@ export const ContactCompletionModal = () => {
             hapticTap("error");
             BubblyAlert.alert(
                 "Phone Number Required",
-                "Please enter a valid phone number (7 to 18 digits) so friends on Bubbly can find you."
+                "Please enter a valid phone number (7 to 18 digits) so friends on Bydrop can find you."
             );
             return;
         }

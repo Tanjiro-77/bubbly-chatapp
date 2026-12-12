@@ -15,6 +15,7 @@ import { scale, verticalScale } from "../../utils/styling";
 import { hapticTap } from "../../utils/haptics";
 import { getCachedContacts, getMemoryContacts, setCachedContacts } from "../../utils/chatCache";
 import { InviteRecipient, InviteSheetModal } from "../../components/InviteSheetModal";
+import { BroadcastModal } from "../../components/BroadcastModal";
 import { getContacts, newConversation, isSocketConnected, onSocketConnectionChange } from "../../socket/socketEvents";
 import { uploadFileToCloudinary } from "../../services/imageService";
 import { fetchDevicePhoneContacts, syncContactsWithBackend, findUserByPhoneNumber, PhoneContactItem, MatchedContactItem } from "../../services/contactService";
@@ -45,6 +46,7 @@ const NewConversationModal = () => {
     const [inviteModalVisible, setInviteModalVisible] = useState(false);
     const [inviteRecipient, setInviteRecipient] = useState<InviteRecipient | null>(null);
     const [invitedNumbers, setInvitedNumbers] = useState<string[]>([]);
+    const [broadcastModalVisible, setBroadcastModalVisible] = useState(false);
     const awaitingCreateRef = useRef(false);
     const createTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -321,8 +323,8 @@ const NewConversationModal = () => {
                 BubblyAlert.alert(
                     "Contact Access Needed",
                     canAskAgain
-                        ? "Please allow contact access when prompted to discover which friends are on Bubbly."
-                        : "Please allow contact access in your phone settings to discover which friends are on Bubbly.",
+                        ? "Please allow contact access when prompted to discover which friends are on Bydrop."
+                        : "Please allow contact access in your phone settings to discover which friends are on Bydrop.",
                     [
                         { text: "Cancel", style: "cancel" },
                         { text: "Open Settings", onPress: () => Linking.openSettings().catch(() => {}) },
@@ -360,12 +362,12 @@ const NewConversationModal = () => {
             if (syncResult.matchedContacts.length > 0) {
                 BubblyAlert.alert(
                     "Contacts Synced 🎉",
-                    `Found ${syncResult.matchedContacts.length} ${syncResult.matchedContacts.length === 1 ? 'friend' : 'friends'} from your phone book on Bubbly!`
+                    `Found ${syncResult.matchedContacts.length} ${syncResult.matchedContacts.length === 1 ? 'friend' : 'friends'} from your phone book on Bydrop!`
                 );
             } else {
                 BubblyAlert.alert(
                     "Contacts Synced",
-                    "None of your phone contacts have joined Bubbly yet. You can invite them using the Invite button below!"
+                    "None of your phone contacts have joined Bydrop yet. You can invite them using the Invite button below!"
                 );
             }
         } catch (err: any) {
@@ -393,7 +395,7 @@ const NewConversationModal = () => {
         setInviteModalVisible(true);
     };
 
-    // Filter phone contacts based on search query & exclude contacts already matched on Bubbly
+    // Filter phone contacts based on search query & exclude contacts already matched on Bydrop
     const matchedPhoneSet = useMemo(() => {
         const s = new Set<string>();
         matchedPhoneContacts.forEach((m) => {
@@ -596,8 +598,8 @@ const NewConversationModal = () => {
                         </Typo>
                         <Typo size={11} color={colors.neutral500}>
                             {hasSyncedPhone
-                                ? `${matchedPhoneContacts.length} friends found on Bubbly${lastSyncedAt ? " · saved" : ""}`
-                                : "Discover which friends in your address book use Bubbly"}
+                                ? `${matchedPhoneContacts.length} friends found on Bydrop${lastSyncedAt ? " · saved" : ""}`
+                                : "Discover which friends in your address book use Bydrop"}
                         </Typo>
                     </View>
                     {isSyncingPhone ? (
@@ -613,29 +615,63 @@ const NewConversationModal = () => {
 
                 {/* ── General Invite Card ── */}
                 {!isGroupMode && (
-                    <TouchableOpacity
-                        onPress={handleOpenGeneralInvite}
-                        activeOpacity={0.8}
-                        style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: spacingX._10,
-                            marginHorizontal: spacingX._20,
-                            marginTop: spacingY._8,
-                            paddingHorizontal: spacingX._12,
-                            paddingVertical: verticalScale(9),
-                            borderRadius: radius._12,
-                            backgroundColor: colors.neutral50,
-                            borderWidth: 1,
-                            borderColor: colors.neutral200,
-                        }}
-                    >
-                        <Icons.PaperPlaneTilt size={16} color={colors.primaryDark} weight="fill" />
-                        <Typo size={12.5} fontWeight="700" color={colors.neutral800} style={{ flex: 1 }}>
-                            Invite a friend via SMS, WhatsApp or Link
-                        </Typo>
-                        <Icons.CaretRight size={15} color={colors.neutral400} weight="bold" />
-                    </TouchableOpacity>
+                    <>
+                        <TouchableOpacity
+                            onPress={() => {
+                                hapticTap("medium");
+                                setBroadcastModalVisible(true);
+                            }}
+                            activeOpacity={0.8}
+                            style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: spacingX._10,
+                                marginHorizontal: spacingX._20,
+                                marginTop: spacingY._8,
+                                paddingHorizontal: spacingX._12,
+                                paddingVertical: verticalScale(9),
+                                borderRadius: radius._12,
+                                backgroundColor: colors.primaryLight,
+                                borderWidth: 1,
+                                borderColor: colors.primary,
+                            }}
+                        >
+                            <Icons.Megaphone size={16} color={colors.primaryDark} weight="fill" />
+                            <View style={{ flex: 1 }}>
+                                <Typo size={12.5} fontWeight="800" color={colors.neutral900}>
+                                    New E2EE Broadcast List
+                                </Typo>
+                                <Typo size={10.5} color={colors.neutral600}>
+                                    Send private 1-to-1 encrypted updates to 2–50 contacts
+                                </Typo>
+                            </View>
+                            <Icons.CaretRight size={15} color={colors.primaryDark} weight="bold" />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={handleOpenGeneralInvite}
+                            activeOpacity={0.8}
+                            style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: spacingX._10,
+                                marginHorizontal: spacingX._20,
+                                marginTop: spacingY._8,
+                                paddingHorizontal: spacingX._12,
+                                paddingVertical: verticalScale(9),
+                                borderRadius: radius._12,
+                                backgroundColor: colors.neutral50,
+                                borderWidth: 1,
+                                borderColor: colors.neutral200,
+                            }}
+                        >
+                            <Icons.PaperPlaneTilt size={16} color={colors.primaryDark} weight="fill" />
+                            <Typo size={12.5} fontWeight="700" color={colors.neutral800} style={{ flex: 1 }}>
+                                Invite a friend via SMS, WhatsApp or Link
+                            </Typo>
+                            <Icons.CaretRight size={15} color={colors.neutral400} weight="bold" />
+                        </TouchableOpacity>
+                    </>
                 )}
 
                 {/* ── Segmented Tabs (All Users vs Phone Contacts) ── */}
@@ -656,7 +692,7 @@ const NewConversationModal = () => {
                             activeOpacity={0.7}
                         >
                             <Typo size={12.5} fontWeight={contactsTab === 'phone' ? "700" : "500"} color={contactsTab === 'phone' ? colors.neutral900 : colors.neutral400}>
-                                Phone Book ({matchedPhoneContacts.length} on Bubbly)
+                                Phone Book ({matchedPhoneContacts.length} on Bydrop)
                             </Typo>
                         </TouchableOpacity>
                     </View>
@@ -695,18 +731,18 @@ const NewConversationModal = () => {
                 >
                     {contactsTab === 'phone' ? (
                         <View style={{ gap: spacingY._12 }}>
-                            {/* Matched Bubbly Friends */}
+                            {/* Matched Bydrop Friends */}
                             <View style={styles.phoneGroupHeader}>
                                 <Icons.Sparkle size={15} color={colors.primaryDark} weight="fill" />
                                 <Typo size={12} fontWeight="800" color={colors.neutral700}>
-                                    FRIENDS ON BUBBLY ({matchedPhoneContacts.length})
+                                    FRIENDS ON BYDROP ({matchedPhoneContacts.length})
                                 </Typo>
                             </View>
 
                             {matchedPhoneContacts.length === 0 ? (
                                 <View style={styles.phoneEmptySub}>
                                     <Typo size={13} color={colors.neutral500} style={{ textAlign: "center" }}>
-                                        No phone contacts matched with registered Bubbly accounts yet.
+                                        No phone contacts matched with registered Bydrop accounts yet.
                                     </Typo>
                                 </View>
                             ) : (
@@ -748,7 +784,7 @@ const NewConversationModal = () => {
                             <View style={[styles.phoneGroupHeader, { marginTop: spacingY._15 }]}>
                                 <Icons.AddressBook size={15} color={colors.neutral500} weight="fill" />
                                 <Typo size={12} fontWeight="800" color={colors.neutral500}>
-                                    INVITE TO BUBBLY ({filteredPhoneContacts.length})
+                                    INVITE TO BYDROP ({filteredPhoneContacts.length})
                                 </Typo>
                             </View>
 
@@ -805,7 +841,7 @@ const NewConversationModal = () => {
                                 {searchQuery ? "No matching contacts found" : "No contacts available yet"}
                             </Typo>
                             <Typo size={12} color={colors.neutral400} style={{ textAlign: 'center' }}>
-                                {searchQuery ? "Try searching for a different name or email" : "When friends join Bubbly, they will appear here automatically"}
+                                {searchQuery ? "Try searching for a different name or email" : "When friends join Bydrop, they will appear here automatically"}
                             </Typo>
                         </View>
                     ) : (
@@ -916,6 +952,17 @@ const NewConversationModal = () => {
                     }
                 }}
                 onClose={() => setInviteModalVisible(false)}
+            />
+
+            <BroadcastModal
+                visible={broadcastModalVisible}
+                currentUser={currentUser}
+                initialMode="create"
+                onClose={() => setBroadcastModalVisible(false)}
+                onSentSuccess={() => {
+                    setBroadcastModalVisible(false);
+                    router.back();
+                }}
             />
         </ScreenWrapper>
     );

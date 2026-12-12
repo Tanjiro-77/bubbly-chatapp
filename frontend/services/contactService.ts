@@ -85,7 +85,7 @@ export const fetchDevicePhoneContacts = async (): Promise<{
 };
 
 /**
- * Sends a list of phone numbers to the backend to discover which friends are on Bubbly.
+ * Sends a list of phone numbers to the backend to discover which friends are on Bydrop.
  */
 export const syncContactsWithBackend = async (
     phoneNumbers: string[],
@@ -103,13 +103,12 @@ export const syncContactsWithBackend = async (
         );
         return response.data;
     } catch (error: any) {
-        console.error("syncContactsWithBackend error:", error?.response?.data || error.message);
         throw new Error(error?.response?.data?.msg || "Failed to sync contacts");
     }
 };
 
 /**
- * Updates the current user's phone number on Bubbly so their friends can discover them.
+ * Updates the current user's phone number on Bydrop so their friends can discover them.
  */
 export const updateUserPhoneNumber = async (
     phoneNumber: string,
@@ -128,13 +127,12 @@ export const updateUserPhoneNumber = async (
         );
         return response.data;
     } catch (error: any) {
-        console.error("updateUserPhoneNumber error:", error?.response?.data || error.message);
         throw new Error(error?.response?.data?.msg || "Failed to update contact details");
     }
 };
 
 /**
- * Find a single registered Bubbly user by exact phone number (WhatsApp-style).
+ * Find a single registered Bydrop user by exact phone number (WhatsApp-style).
  */
 export const findUserByPhoneNumber = async (
     phoneNumber: string,

@@ -3,6 +3,7 @@ import { isValidObjectId } from "mongoose";
 import Call from "../modals/Call";
 import User from "../modals/User";
 import { areBlocked, getMembership } from "../utils/permissions";
+import { assertRateLimit } from "../utils/rateLimit";
 import { createAndBroadcastMessage } from "../services/messageService";
 import {
     isValidExpoPushToken,
@@ -354,6 +355,7 @@ export function registerCallEvents(io: SocketIOServer, socket: Socket) {
     }) => {
         try {
             const callerId = socket.data.userId;
+            if (callerId) assertRateLimit(`call:${callerId}`, 8, 60_000);
             if (!data || !["voice", "video"].includes(data.kind)) throw new Error("Invalid call type");
             const { conversation, isMember } = await getMembership(data.conversationId, callerId);
             if (!conversation || !isMember) throw new Error("Conversation not found");
@@ -376,8 +378,12 @@ export function registerCallEvents(io: SocketIOServer, socket: Socket) {
                 (s) => s.data.userId === resolvedCalleeId
             );
             const calleeUser = await User.findById(resolvedCalleeId)
-                .select("pushTokens notificationsEnabled isOnline")
+                .select("pushTokens notificationsEnabled isOnline isDeleted")
                 .lean();
+            if (!calleeUser || (calleeUser as any).isDeleted) {
+                socket.emit("call:failed", { success: false, msg: "User is unavailable", reason: "unavailable" });
+                return;
+            }
             const hasPushTokens =
                 calleeUser?.notificationsEnabled !== false &&
                 Array.isArray(calleeUser?.pushTokens) &&
@@ -424,14 +430,21 @@ export function registerCallEvents(io: SocketIOServer, socket: Socket) {
                 return;
             }
 
+            const rawMediaKey = typeof (data as any).e2eeMediaKey === "string" && /^[A-Za-z0-9+/=]{16,128}$/.test((data as any).e2eeMediaKey)
+                ? (data as any).e2eeMediaKey
+                : undefined;
+            const rawMediaSalt = typeof (data as any).e2eeMediaSalt === "string" && /^[A-Za-z0-9+/=]{16,128}$/.test((data as any).e2eeMediaSalt)
+                ? (data as any).e2eeMediaSalt
+                : undefined;
+
             const call = await Call.create({
                 conversationId: data.conversationId,
                 callerId,
                 calleeId: resolvedCalleeId,
                 kind: data.kind,
                 status: "ringing",
-                e2eeMediaKey: typeof (data as any).e2eeMediaKey === "string" ? (data as any).e2eeMediaKey : undefined,
-                e2eeMediaSalt: typeof (data as any).e2eeMediaSalt === "string" ? (data as any).e2eeMediaSalt : undefined,
+                e2eeMediaKey: rawMediaKey,
+                e2eeMediaSalt: rawMediaSalt,
             });
 
             const callerName = socket.data.name || "Someone";
@@ -584,12 +597,17 @@ export function registerCallEvents(io: SocketIOServer, socket: Socket) {
     });
 
     socket.on("call:signal", (data: { callId: string; targetUserId: string; payload: unknown }) => {
-        if (!data?.callId || !data?.targetUserId) return;
+        if (!data?.callId || !isValidObjectId(data.callId) || !data?.targetUserId || !isValidObjectId(data.targetUserId)) return;
         const userId = socket.data.userId;
         const active = activeCalls.get(data.callId);
         if (!active) return;
         if (active.callerId !== userId && active.calleeId !== userId) return;
         if (data.targetUserId !== active.callerId && data.targetUserId !== active.calleeId) return;
+        try {
+            if (data.payload !== undefined && JSON.stringify(data.payload).length > 16384) return;
+        } catch {
+            return;
+        }
         io.to(userRoom(data.targetUserId)).emit("call:signal", {
             callId: data.callId,
             fromUserId: userId,

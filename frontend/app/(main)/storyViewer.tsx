@@ -283,6 +283,13 @@ const StoryViewer = () => {
                     style={StyleSheet.absoluteFill}
                     contentFit="cover"
                 />
+            ) : Array.isArray(currentStory.gradientColors) && currentStory.gradientColors.length >= 2 ? (
+                <LinearGradient
+                    colors={currentStory.gradientColors as [string, string, ...string[]]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                />
             ) : (
                 <View
                     style={[
@@ -368,11 +375,19 @@ const StoryViewer = () => {
             {currentStory.type === 'text' && currentStory.text && (
                 <View style={styles.textContent}>
                     <Typo
-                        size={28}
+                        size={
+                            currentStory.fontSizeMode === 'small'
+                                ? 22
+                                : currentStory.fontSizeMode === 'large'
+                                ? 35
+                                : 28
+                        }
                         fontWeight="800"
                         color={colors.white}
                         style={{
                             ...styles.storyText,
+                            width: '100%',
+                            textAlign: currentStory.textAlign || 'center',
                             fontFamily: currentStory.fontStyle === 'mono' ? 'monospace' : currentStory.fontStyle === 'serif' ? 'serif' : undefined,
                             fontStyle: currentStory.fontStyle === 'serif' ? 'italic' : 'normal',
                             textShadowColor: currentStory.fontStyle === 'neon' ? '#fde047' : 'transparent',

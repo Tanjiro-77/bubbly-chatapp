@@ -1,13 +1,13 @@
 /**
  * frontend/components/GifPickerModal.tsx
  *
- * Fast animated GIF picker for Bubbly chats:
+ * Fast animated GIF picker for Bydrop chats:
  * - Instant mood-categorized curated animated GIFs + real-time search.
- * - Optional Giphy API search when EXPO_PUBLIC_GIPHY_API_KEY is configured.
+ * - Real-time Giphy trending & search via authenticated backend proxy (`/api/giphy/*`).
  * - Supports picking raw animated .gif files from device storage without frame stripping.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useContext } from "react";
 import {
     ActivityIndicator,
     FlatList,
@@ -30,6 +30,19 @@ import { scale, verticalScale } from "../utils/styling";
 import { hapticTap } from "../utils/haptics";
 import Typo from "./Typo";
 import { BubblyAlert } from "./BubblyAlert";
+import { useAuth } from "../contexts/authContext";
+import { API_URL } from "../constants";
+import { getAuthToken } from "../utils/secureStore";
+import {
+    createStickerPack,
+    CustomSticker,
+    CustomStickerPack,
+    deleteStickerFromPack,
+    deleteStickerPack,
+    getStickerPacks,
+    MAX_STICKER_PACKS,
+} from "../utils/stickerStorage";
+import { StickerMaskedView, StickerStudioModal } from "./StickerStudioModal";
 
 export interface GifSelection {
     url?: string;
@@ -46,6 +59,19 @@ interface CuratedGifItem {
     url: string;
     category: Exclude<GifCategory, "all">;
     tags: string;
+}
+
+interface GiphyApiGif {
+    id: string;
+    title: string;
+    url: string;
+    images: {
+        fixed_width?: { url: string; width: string; height: string };
+        downsized?: { url: string; width: string; height: string };
+        original?: { url: string };
+        [key: string]: any;
+    };
+    [key: string]: any;
 }
 
 const CURATED_GIFS: CuratedGifItem[] = [
@@ -81,32 +107,124 @@ const GIF_CATEGORIES: { key: GifCategory; label: string }[] = [
 export const GifPickerModal = ({
     visible,
     onSelectGif,
+    onSelectSticker,
+    initialTab = "gifs",
+    disableStickers = false,
     onClose,
 }: {
     visible: boolean;
     onSelectGif: (selection: GifSelection) => void;
+    onSelectSticker?: (sticker: CustomSticker) => void;
+    initialTab?: "gifs" | "stickers";
+    disableStickers?: boolean;
     onClose: () => void;
 }) => {
     const insets = useSafeAreaInsets();
+    const { token } = useAuth();
+    const [activeTab, setActiveTab] = useState<"gifs" | "stickers">(initialTab);
+    const [stickerPacks, setStickerPacks] = useState<CustomStickerPack[]>([]);
+    const [activePackId, setActivePackId] = useState<string>("pack_default");
+    const [showStickerStudio, setShowStickerStudio] = useState(false);
+    const [showNewPackInput, setShowNewPackInput] = useState(false);
+    const [newPackName, setNewPackName] = useState("");
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState<GifCategory>("all");
     const [remoteResults, setRemoteResults] = useState<CuratedGifItem[]>([]);
     const [searchingRemote, setSearchingRemote] = useState(false);
+    const [trendingGifs, setTrendingGifs] = useState<CuratedGifItem[]>([]);
+    const [trendingLoading, setTrendingLoading] = useState(false);
+    const [trendingError, setTrendingError] = useState(false);
 
-    const giphyKey = process.env.EXPO_PUBLIC_GIPHY_API_KEY || "";
+    // Fetch trending GIFs from backend when modal opens (for "all" category)
+    useEffect(() => {
+        if (!visible) {
+            setTrendingLoading(false);
+            setTrendingError(false);
+            return;
+        }
+
+        let cancelled = false;
+        const fetchTrending = async () => {
+            const authToken = token || (await getAuthToken());
+            if (!authToken) {
+                if (!cancelled) setTrendingLoading(false);
+                return;
+            }
+            setTrendingLoading(true);
+            setTrendingError(false);
+            try {
+                const res = await fetch(
+                    `${API_URL}/api/giphy/trending?limit=30`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${authToken}`,
+                        },
+                    }
+                );
+                const json = await res.json();
+                if (cancelled) return;
+
+                if (!json.success && json.msg?.includes("unavailable")) {
+                    setTrendingError(true);
+                    setTrendingLoading(false);
+                    return;
+                }
+
+                if (res.ok && Array.isArray(json?.data)) {
+                    setTrendingGifs(
+                        (json.data as GiphyApiGif[])
+                            .map((g) => ({
+                                id: `giphy_${g.id}`,
+                                title: g.title || "GIF",
+                                url: g.images?.fixed_width?.url || g.images?.downsized?.url || g.images?.original?.url || "",
+                                category: "reactions" as const,
+                                tags: g.title || "",
+                            }))
+                            .filter((item) => Boolean(item.url))
+                    );
+                }
+            } catch {
+                if (!cancelled) setTrendingError(true);
+            } finally {
+                if (!cancelled) setTrendingLoading(false);
+            }
+        };
+
+        fetchTrending();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [visible, token]);
 
     useEffect(() => {
         if (!visible) {
             setQuery("");
             setCategory("all");
             setRemoteResults([]);
+            setShowNewPackInput(false);
+            setNewPackName("");
             return;
         }
-    }, [visible]);
+        setActiveTab(disableStickers ? "gifs" : initialTab);
+        getStickerPacks()
+            .then((packs) => {
+                setStickerPacks(packs);
+                setActivePackId((prev) => (packs.some((p) => p.id === prev) ? prev : packs[0]?.id || "pack_default"));
+            })
+            .catch(() => {});
+    }, [visible, initialTab, disableStickers]);
 
     useEffect(() => {
         const trimmed = query.trim();
-        if (!visible || !giphyKey || trimmed.length < 2) {
+        if (!visible) {
+            setRemoteResults([]);
+            setSearchingRemote(false);
+            return;
+        }
+
+        // For search queries (min 2 chars)
+        if (trimmed.length < 2) {
             setRemoteResults([]);
             setSearchingRemote(false);
             return;
@@ -114,50 +232,94 @@ export const GifPickerModal = ({
 
         let cancelled = false;
         const timer = setTimeout(async () => {
+            const authToken = token || (await getAuthToken());
+            if (!authToken) {
+                if (!cancelled) {
+                    setRemoteResults([]);
+                    setSearchingRemote(false);
+                }
+                return;
+            }
             setSearchingRemote(true);
             try {
                 const res = await fetch(
-                    `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(trimmed)}&limit=18&rating=pg-13`
+                    `${API_URL}/api/giphy/search?q=${encodeURIComponent(trimmed)}&limit=18`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${authToken}`,
+                        },
+                    }
                 );
                 const json = await res.json();
+                // Handle 503 error for missing GIPHY key
+                if (!cancelled && !res.ok) {
+                    setRemoteResults([]);
+                    return;
+                }
+                // GIPHY API v1: { data: [...] } where each gif has { id, title, images: { fixed_width, downsized }, url }
                 if (!cancelled && Array.isArray(json?.data)) {
                     setRemoteResults(
-                        json.data
+                        (json.data as any[])
                             .map((g: any) => ({
                                 id: `giphy_${g.id}`,
                                 title: g.title || "GIF",
-                                url: g.images?.fixed_width?.url || g.images?.downsized?.url || "",
+                                url: g.images?.fixed_width?.url || g.images?.downsized?.url || g.giphyUrl || g.url || "",
                                 category: "reactions" as const,
                                 tags: g.title || "",
                             }))
                             .filter((item: CuratedGifItem) => Boolean(item.url))
                     );
+                } else if (!cancelled) {
+                    setRemoteResults([]);
                 }
             } catch {
                 if (!cancelled) setRemoteResults([]);
             } finally {
                 if (!cancelled) setSearchingRemote(false);
             }
-        }, 280);
+        }, 300);
 
         return () => {
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [query, giphyKey, visible]);
+    }, [query, token, visible]);
 
     const displayedGifs = useMemo(() => {
         const q = query.trim().toLowerCase();
-        const localFiltered = CURATED_GIFS.filter((g) => {
-            if (category !== "all" && g.category !== category) return false;
+
+        // When search has results, show those + local curated (filtered by category if not "all")
+        if (remoteResults.length > 0) {
+            const searchFiltered = remoteResults.filter((g) => {
+                if (category !== "all" && g.category !== category) return false;
+                if (!q) return true;
+                return g.title.toLowerCase().includes(q) || g.tags.toLowerCase().includes(q);
+            });
+            return searchFiltered;
+        }
+
+        // When category is "all", show trending GIFs from backend (or fall back to curated)
+        if (category === "all") {
+            if (trendingLoading) {
+                return [];
+            }
+            if (trendingError) {
+                // Fall back to curated GIFs when GIPHY is unavailable
+                return CURATED_GIFS;
+            }
+            if (trendingGifs.length > 0) {
+                return trendingGifs;
+            }
+            return CURATED_GIFS;
+        }
+
+        // For other categories, filter curated GIFs (category is never "all" here)
+        return CURATED_GIFS.filter((g) => {
+            if (g.category !== category) return false;
             if (!q) return true;
             return g.title.toLowerCase().includes(q) || g.tags.toLowerCase().includes(q);
         });
-        if (remoteResults.length > 0) {
-            return [...remoteResults, ...localFiltered];
-        }
-        return localFiltered;
-    }, [query, category, remoteResults]);
+    }, [query, category, remoteResults, trendingGifs, trendingLoading, trendingError]);
 
     const handlePickLocalGif = async () => {
         hapticTap("medium");
@@ -194,6 +356,62 @@ export const GifPickerModal = ({
 
     const isDirectGifLink = /^https?:\/\/.+\.gif(\?.*)?$/i.test(query.trim());
 
+    // Show loading indicator when fetching trending GIFs for "all" category with search
+    const showLoading = searchingRemote || (trendingLoading && category === "all" && !query.trim());
+
+    // Determine if we should show "Powered By GIPHY" attribution
+    const hasGiphyAttribution = remoteResults.length > 0 || (trendingGifs.length > 0 && category === "all" && !trendingError);
+    const currentStickerPack = stickerPacks.find((p) => p.id === activePackId) || stickerPacks[0];
+
+    const handleCreatePack = async () => {
+        const res = await createStickerPack(newPackName);
+        if (!res.ok) {
+            BubblyAlert.alert("Sticker Packs", res.msg || "Could not create pack.");
+            return;
+        }
+        setStickerPacks(res.packs);
+        if (res.pack) setActivePackId(res.pack.id);
+        setNewPackName("");
+        setShowNewPackInput(false);
+        hapticTap("success");
+    };
+
+    const handleDeletePack = (pack: CustomStickerPack) => {
+        if (stickerPacks.length <= 1) return;
+        BubblyAlert.alert(
+            "Delete Pack",
+            `Delete "${pack.name}" and its ${pack.stickers.length} sticker(s)?`,
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: async () => {
+                        const res = await deleteStickerPack(pack.id);
+                        setStickerPacks(res.packs);
+                        setActivePackId(res.packs[0]?.id || "pack_default");
+                        hapticTap("warning");
+                    },
+                },
+            ]
+        );
+    };
+
+    const handleDeleteSticker = (stk: CustomSticker) => {
+        BubblyAlert.alert("Delete Sticker", "Remove this custom sticker from your pack?", [
+            { text: "Cancel", style: "cancel" },
+            {
+                text: "Delete",
+                style: "destructive",
+                onPress: async () => {
+                    const next = await deleteStickerFromPack(stk.packId, stk.id);
+                    setStickerPacks(next);
+                    hapticTap("warning");
+                },
+            },
+        ]);
+    };
+
     return (
         <Modal
             visible={visible}
@@ -215,25 +433,68 @@ export const GifPickerModal = ({
                             <View style={styles.handle} />
 
                             <View style={styles.headerRow}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                    <View style={styles.gifBadgeTitle}>
-                                        <Typo size={11} fontWeight="900" color={colors.white}>GIF</Typo>
+                                {!disableStickers && onSelectSticker ? (
+                                    <View style={styles.modeTabs}>
+                                        <TouchableOpacity
+                                            style={[styles.modeTab, activeTab === "gifs" && styles.modeTabActive]}
+                                            onPress={() => {
+                                                hapticTap("light");
+                                                setActiveTab("gifs");
+                                            }}
+                                        >
+                                            <Typo size={12.5} fontWeight="800" color={activeTab === "gifs" ? colors.black : colors.neutral600}>
+                                                GIFs
+                                            </Typo>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={[styles.modeTab, activeTab === "stickers" && styles.modeTabActive]}
+                                            onPress={() => {
+                                                hapticTap("light");
+                                                setActiveTab("stickers");
+                                            }}
+                                        >
+                                            <Typo size={12.5} fontWeight="800" color={activeTab === "stickers" ? colors.black : colors.neutral600}>
+                                                Stickers
+                                            </Typo>
+                                        </TouchableOpacity>
                                     </View>
-                                    <Typo size={16.5} fontWeight="800" color={colors.neutral900}>
-                                        Send Animated GIF
-                                    </Typo>
-                                </View>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                    <TouchableOpacity
-                                        onPress={handlePickLocalGif}
-                                        style={styles.deviceBtn}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Icons.FolderOpen size={14} color={colors.primaryDark} weight="bold" />
-                                        <Typo size={11.5} fontWeight="700" color={colors.primaryDark}>
-                                            Device GIF
+                                ) : (
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                        <View style={styles.gifBadgeTitle}>
+                                            <Typo size={11} fontWeight="900" color={colors.white}>GIF</Typo>
+                                        </View>
+                                        <Typo size={16.5} fontWeight="800" color={colors.neutral900}>
+                                            Send Animated GIF
                                         </Typo>
-                                    </TouchableOpacity>
+                                    </View>
+                                )}
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                    {activeTab === "gifs" ? (
+                                        <TouchableOpacity
+                                            onPress={handlePickLocalGif}
+                                            style={styles.deviceBtn}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Icons.FolderOpen size={14} color={colors.primaryDark} weight="bold" />
+                                            <Typo size={11.5} fontWeight="700" color={colors.primaryDark}>
+                                                Device GIF
+                                            </Typo>
+                                        </TouchableOpacity>
+                                    ) : (
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                hapticTap("medium");
+                                                setShowStickerStudio(true);
+                                            }}
+                                            style={styles.deviceBtn}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Icons.Plus size={14} color={colors.primaryDark} weight="bold" />
+                                            <Typo size={11.5} fontWeight="700" color={colors.primaryDark}>
+                                                Create Sticker
+                                            </Typo>
+                                        </TouchableOpacity>
+                                    )}
                                     <TouchableOpacity
                                         onPress={() => {
                                             hapticTap("light");
@@ -246,111 +507,263 @@ export const GifPickerModal = ({
                                 </View>
                             </View>
 
-                            <View style={styles.searchWrap}>
-                                <Icons.MagnifyingGlass size={16} color={colors.neutral400} weight="bold" />
-                                <TextInput
-                                    value={query}
-                                    onChangeText={setQuery}
-                                    placeholder="Search GIFs or paste a .gif URL..."
-                                    placeholderTextColor={colors.neutral400}
-                                    autoCapitalize="none"
-                                    autoCorrect={false}
-                                    style={styles.searchInput}
-                                />
-                                {searchingRemote ? (
-                                    <ActivityIndicator size="small" color={colors.primaryDark} />
-                                ) : isDirectGifLink ? (
-                                    <TouchableOpacity onPress={handleSendLink} style={styles.sendUrlBtn}>
-                                        <Typo size={11} fontWeight="800" color={colors.black}>Send</Typo>
-                                    </TouchableOpacity>
-                                ) : query.length > 0 ? (
-                                    <TouchableOpacity onPress={() => setQuery("")}>
-                                        <Icons.XCircle size={17} color={colors.neutral400} weight="fill" />
-                                    </TouchableOpacity>
-                                ) : null}
-                            </View>
+                            {activeTab === "gifs" ? (
+                                <>
 
-                            <View>
-                                <ScrollView
-                                    horizontal
-                                    showsHorizontalScrollIndicator={false}
-                                    contentContainerStyle={styles.catScroll}
-                                >
-                                    {GIF_CATEGORIES.map((c) => {
-                                        const active = category === c.key;
-                                        return (
-                                            <TouchableOpacity
-                                                key={c.key}
-                                                onPress={() => {
-                                                    hapticTap("light");
-                                                    setCategory(c.key);
-                                                }}
-                                                style={[styles.catPill, active && styles.catPillActive]}
-                                                activeOpacity={0.75}
-                                            >
-                                                <Typo
-                                                    size={11.5}
-                                                    fontWeight={active ? "800" : "600"}
-                                                    color={active ? colors.neutral900 : colors.neutral500}
-                                                >
-                                                    {c.label}
-                                                </Typo>
-                                            </TouchableOpacity>
-                                        );
-                                    })}
-                                </ScrollView>
-                            </View>
-
-                            <FlatList
-                                data={displayedGifs}
-                                numColumns={2}
-                                keyExtractor={(item) => item.id}
-                                columnWrapperStyle={styles.gridRow}
-                                contentContainerStyle={styles.gridContent}
-                                showsVerticalScrollIndicator={false}
-                                keyboardShouldPersistTaps="handled"
-                                initialNumToRender={8}
-                                maxToRenderPerBatch={8}
-                                windowSize={5}
-                                removeClippedSubviews={false}
-                                renderItem={({ item }) => (
-                                    <TouchableOpacity
-                                        style={styles.gifTile}
-                                        activeOpacity={0.82}
-                                        onPress={() => {
-                                            hapticTap("heavy");
-                                            onSelectGif({ url: item.url, name: `${item.title}.gif` });
-                                        }}
-                                    >
-                                        <Image
-                                            source={item.url}
-                                            style={styles.gifImage}
-                                            contentFit="cover"
-                                            cachePolicy="memory-disk"
-                                            autoplay={true}
-                                        />
-                                        <View style={styles.gifOverlayLabel}>
-                                            <Typo size={10.5} fontWeight="700" color={colors.white} textProps={{ numberOfLines: 1 }}>
-                                                {item.title}
-                                            </Typo>
-                                        </View>
-                                    </TouchableOpacity>
-                                )}
-                                ListEmptyComponent={
-                                    <Animated.View entering={FadeIn.duration(180)} style={styles.emptyWrap}>
-                                        <Typo size={13.5} fontWeight="700" color={colors.neutral600}>
-                                            No matching GIFs
-                                        </Typo>
-                                        <Typo size={12} color={colors.neutral400} style={{ textAlign: "center" }}>
-                                            Try another keyword, paste a direct .gif link, or pick a GIF file from your device.
-                                        </Typo>
-                                    </Animated.View>
-                                }
+                        <View style={styles.searchWrap}>
+                            <Icons.MagnifyingGlass size={16} color={colors.neutral400} weight="bold" />
+                            <TextInput
+                                value={query}
+                                onChangeText={setQuery}
+                                placeholder="Search GIFs or paste a .gif URL..."
+                                placeholderTextColor={colors.neutral400}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                style={styles.searchInput}
                             />
+                            {showLoading ? (
+                                <ActivityIndicator size="small" color={colors.primaryDark} />
+                            ) : isDirectGifLink ? (
+                                <TouchableOpacity onPress={handleSendLink} style={styles.sendUrlBtn}>
+                                    <Typo size={11} fontWeight="800" color={colors.black}>Send</Typo>
+                                </TouchableOpacity>
+                            ) : query.length > 0 ? (
+                                <TouchableOpacity onPress={() => setQuery("")}>
+                                    <Icons.XCircle size={17} color={colors.neutral400} weight="fill" />
+                                </TouchableOpacity>
+                            ) : null}
+                        </View>
+
+                        <View>
+                            <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.catScroll}
+                            >
+                                {GIF_CATEGORIES.map((c) => {
+                                    const active = category === c.key;
+                                    return (
+                                        <TouchableOpacity
+                                            key={c.key}
+                                            onPress={() => {
+                                                hapticTap("light");
+                                                setCategory(c.key);
+                                            }}
+                                            style={[styles.catPill, active && styles.catPillActive]}
+                                            activeOpacity={0.75}
+                                        >
+                                            <Typo
+                                                size={11.5}
+                                                fontWeight={active ? "800" : "600"}
+                                                color={active ? colors.neutral900 : colors.neutral500}
+                                            >
+                                                {c.label}
+                                            </Typo>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </ScrollView>
+                        </View>
+
+                        <FlatList
+                            data={displayedGifs}
+                            numColumns={2}
+                            keyExtractor={(item) => item.id}
+                            columnWrapperStyle={styles.gridRow}
+                            contentContainerStyle={styles.gridContent}
+                            showsVerticalScrollIndicator={false}
+                            keyboardShouldPersistTaps="handled"
+                            initialNumToRender={8}
+                            maxToRenderPerBatch={8}
+                            windowSize={5}
+                            removeClippedSubviews={false}
+                            renderItem={({ item }) => (
+                                <TouchableOpacity
+                                    style={styles.gifTile}
+                                    activeOpacity={0.82}
+                                    onPress={() => {
+                                        hapticTap("heavy");
+                                        onSelectGif({ url: item.url, name: `${item.title}.gif` });
+                                    }}
+                                >
+                                    <Image
+                                        source={item.url}
+                                        style={styles.gifImage}
+                                        contentFit="cover"
+                                        cachePolicy="memory-disk"
+                                        autoplay={true}
+                                    />
+                                    <View style={styles.gifOverlayLabel}>
+                                        <Typo size={10.5} fontWeight="700" color={colors.white} textProps={{ numberOfLines: 1 }}>
+                                            {item.title}
+                                        </Typo>
+                                    </View>
+                                </TouchableOpacity>
+                            )}
+                            ListEmptyComponent={
+                                <Animated.View entering={FadeIn.duration(180)} style={styles.emptyWrap}>
+                                    {trendingLoading && category === "all" ? (
+                                        <>
+                                            <ActivityIndicator size="large" color={colors.primary} />
+                                            <Typo size={12} color={colors.neutral400} style={{ textAlign: "center" }}>
+                                                Loading trending GIFs...
+                                            </Typo>
+                                        </>
+                                    ) : trendingError && category === "all" ? (
+                                        <>
+                                            <Typo size={13.5} fontWeight="700" color={colors.neutral600}>
+                                                GIPHY Unavailable
+                                            </Typo>
+                                            <Typo size={12} color={colors.neutral400} style={{ textAlign: "center" }}>
+                                                Showing curated GIFs instead.{'\n'}Set GIPHY_API_KEY for trending GIF support.
+                                            </Typo>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Typo size={13.5} fontWeight="700" color={colors.neutral600}>
+                                                No matching GIFs
+                                            </Typo>
+                                            <Typo size={12} color={colors.neutral400} style={{ textAlign: "center" }}>
+                                                Try another keyword, paste a direct .gif link, or pick a GIF file from your device.
+                                            </Typo>
+                                        </>
+                                    )}
+                                </Animated.View>
+                            }
+                        />
+                        {hasGiphyAttribution && (
+                            <View style={styles.attributionWrap}>
+                                <Typo size={11} fontWeight="600" color={colors.neutral500}>
+                                    Powered By GIPHY
+                                </Typo>
+                            </View>
+                        )}
+                                </>
+                            ) : (
+                                <>
+                                    <View>
+                                        <ScrollView
+                                            horizontal
+                                            showsHorizontalScrollIndicator={false}
+                                            contentContainerStyle={styles.catScroll}
+                                        >
+                                            {stickerPacks.map((p) => {
+                                                const active = p.id === (currentStickerPack?.id || activePackId);
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={p.id}
+                                                        onPress={() => {
+                                                            hapticTap("light");
+                                                            setActivePackId(p.id);
+                                                        }}
+                                                        onLongPress={() => handleDeletePack(p)}
+                                                        style={[styles.catPill, active && styles.catPillActive]}
+                                                    >
+                                                        <Typo
+                                                            size={11.5}
+                                                            fontWeight={active ? "800" : "600"}
+                                                            color={active ? colors.neutral900 : colors.neutral500}
+                                                        >
+                                                            {p.name} ({p.stickers.length})
+                                                        </Typo>
+                                                    </TouchableOpacity>
+                                                );
+                                            })}
+                                            {stickerPacks.length < MAX_STICKER_PACKS && (
+                                                <TouchableOpacity
+                                                    onPress={() => setShowNewPackInput((v) => !v)}
+                                                    style={[styles.catPill, { backgroundColor: colors.primaryLight }]}
+                                                >
+                                                    <Typo size={11.5} fontWeight="700" color={colors.primaryDark}>
+                                                        + Pack
+                                                    </Typo>
+                                                </TouchableOpacity>
+                                            )}
+                                        </ScrollView>
+                                    </View>
+
+                                    {showNewPackInput && (
+                                        <View style={styles.newPackRow}>
+                                            <TextInput
+                                                value={newPackName}
+                                                onChangeText={setNewPackName}
+                                                placeholder="New pack name (e.g. Reactions)..."
+                                                placeholderTextColor={colors.neutral400}
+                                                style={styles.newPackInput}
+                                                maxLength={28}
+                                            />
+                                            <TouchableOpacity onPress={handleCreatePack} style={styles.sendUrlBtn}>
+                                                <Typo size={11.5} fontWeight="800" color={colors.black}>Create</Typo>
+                                            </TouchableOpacity>
+                                        </View>
+                                    )}
+
+                                    <FlatList
+                                        key="stickers_grid"
+                                        data={currentStickerPack?.stickers || []}
+                                        numColumns={3}
+                                        keyExtractor={(item) => item.id}
+                                        columnWrapperStyle={{ gap: spacingX._10 }}
+                                        contentContainerStyle={styles.gridContent}
+                                        showsVerticalScrollIndicator={false}
+                                        renderItem={({ item }) => (
+                                            <TouchableOpacity
+                                                style={styles.stickerTile}
+                                                activeOpacity={0.8}
+                                                onPress={() => {
+                                                    hapticTap("heavy");
+                                                    onSelectSticker?.(item);
+                                                }}
+                                                onLongPress={() => handleDeleteSticker(item)}
+                                            >
+                                                <StickerMaskedView
+                                                    uri={item.imageUri}
+                                                    shape={item.shape}
+                                                    size={scale(92)}
+                                                    caption={item.caption}
+                                                    captionColor={item.captionColor}
+                                                    captionOutline={item.captionOutline}
+                                                />
+                                            </TouchableOpacity>
+                                        )}
+                                        ListEmptyComponent={
+                                            <View style={styles.emptyWrap}>
+                                                <Icons.Sticker size={38} color={colors.primaryDark} weight="duotone" />
+                                                <Typo size={14} fontWeight="700" color={colors.neutral700}>
+                                                    No Stickers in "{currentStickerPack?.name || "Pack"}"
+                                                </Typo>
+                                                <Typo size={12} color={colors.neutral500} style={{ textAlign: "center" }}>
+                                                    Create a custom photo sticker with Circle, Star, Heart, or Squircle masks.
+                                                </Typo>
+                                                <TouchableOpacity
+                                                    onPress={() => setShowStickerStudio(true)}
+                                                    style={[styles.deviceBtn, { paddingVertical: verticalScale(8), paddingHorizontal: scale(14), marginTop: 4 }]}
+                                                >
+                                                    <Icons.Plus size={14} color={colors.primaryDark} weight="bold" />
+                                                    <Typo size={12.5} fontWeight="800" color={colors.primaryDark}>
+                                                        Create First Sticker
+                                                    </Typo>
+                                                </TouchableOpacity>
+                                            </View>
+                                        }
+                                    />
+                                </>
+                            )}
                         </Animated.View>
                     </TouchableWithoutFeedback>
                 </View>
             </TouchableWithoutFeedback>
+
+            <StickerStudioModal
+                visible={showStickerStudio}
+                packs={stickerPacks}
+                defaultPackId={currentStickerPack?.id}
+                onClose={() => setShowStickerStudio(false)}
+                onSaved={(nextPacks, packId) => {
+                    setStickerPacks(nextPacks);
+                    setActivePackId(packId);
+                }}
+            />
         </Modal>
     );
 };
@@ -360,6 +773,10 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: "rgba(0,0,0,0.48)",
         justifyContent: "flex-end",
+    },
+    attributionWrap: {
+        alignItems: "center",
+        paddingVertical: verticalScale(8),
     },
     sheet: {
         height: "74%",
@@ -462,6 +879,47 @@ const styles = StyleSheet.create({
     gifImage: {
         width: "100%",
         height: "100%",
+    },
+    modeTabs: {
+        flexDirection: "row",
+        backgroundColor: colors.neutral100,
+        borderRadius: radius.full,
+        padding: 3,
+    },
+    modeTab: {
+        paddingHorizontal: scale(14),
+        paddingVertical: verticalScale(5),
+        borderRadius: radius.full,
+    },
+    modeTabActive: {
+        backgroundColor: colors.primary,
+    },
+    newPackRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: scale(8),
+        backgroundColor: colors.neutral50,
+        borderWidth: 1,
+        borderColor: colors.neutral200,
+        borderRadius: radius._12,
+        paddingHorizontal: spacingX._10,
+        paddingVertical: verticalScale(6),
+    },
+    newPackInput: {
+        flex: 1,
+        fontSize: 13,
+        color: colors.neutral900,
+        paddingVertical: 0,
+    },
+    stickerTile: {
+        flex: 1 / 3,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingVertical: verticalScale(6),
+        backgroundColor: colors.neutral50,
+        borderRadius: radius._15,
+        borderWidth: 1,
+        borderColor: colors.neutral200,
     },
     gifOverlayLabel: {
         position: "absolute",

@@ -23,6 +23,68 @@ describe("Message Formatting & Validation", () => {
         assert.equal(type, "location");
     });
 
+    test("infers gif message from image/gif mimeType", () => {
+        const type = inferMessageType({
+            attachement: "https://media.giphy.com/media/abc/giphy.gif",
+            attachmentMeta: { mimeType: "image/gif", size: 1024, name: "giphy.gif" },
+        } as any);
+        assert.equal(type, "gif");
+    });
+
+    test("infers gif message from .gif URL", () => {
+        const type = inferMessageType({ attachement: "https://media.giphy.com/media/abc/giphy.gif" } as any);
+        assert.equal(type, "gif");
+    });
+
+    test("infers gif message from .gif URL with query params", () => {
+        const type = inferMessageType({
+            attachement: "https://media.giphy.com/media/abc/giphy.gif?cid=abc123&rid=9",
+        } as any);
+        assert.equal(type, "gif");
+    });
+
+    test("client-provided type takes precedence over gif inference", () => {
+        const type = inferMessageType({
+            type: "image",
+            attachement: "https://media.giphy.com/media/abc/giphy.gif",
+            attachmentMeta: { mimeType: "image/gif", size: 1024, name: "giphy.gif" },
+        } as any);
+        assert.equal(type, "image");
+    });
+
+    test("does not infer gif for non-gif image URLs", () => {
+        const type = inferMessageType({
+            attachement: "https://res.cloudinary.com/demo/image/upload/photo.jpg",
+            attachmentMeta: { mimeType: "image/jpeg", size: 2048, name: "photo.jpg" },
+        } as any);
+        assert.equal(type, "image");
+    });
+
+    test("validateAttachment allows image/gif and blocks svg", () => {
+        assert.doesNotThrow(() => {
+            validateAttachment({ name: "giphy.gif", mimeType: "image/gif", size: 1024 });
+        });
+        assert.throws(() => {
+            validateAttachment({ name: "malicious.svg", mimeType: "image/svg+xml", size: 1024 });
+        }, /not allowed/i);
+    });
+
+    test("formats gif message payload with attachment passthrough", () => {
+        const payload = formatMessagePayload({
+            _id: "msgGif1",
+            content: "",
+            createdAt: new Date("2026-12-12T10:00:00.000Z"),
+            conversationId: "convGif",
+            type: "gif",
+            attachement: "https://media.giphy.com/media/abc/giphy.gif",
+            attachmentMeta: { mimeType: "image/gif", size: 1024, name: "giphy.gif" },
+        } as any);
+
+        assert.equal(payload.type, "gif");
+        assert.equal(payload.attachement, "https://media.giphy.com/media/abc/giphy.gif");
+        assert.equal(payload.attachmentMeta?.mimeType, "image/gif");
+    });
+
     test("validates file attachment constraints", () => {
         // Exceeds max bytes
         assert.throws(() => {

@@ -489,7 +489,7 @@ const CallScreen = () => {
             BubblyAlert.alert(
                 "Call Unavailable",
                 isNativeMissing
-                    ? "Native voice & video SDK is unavailable in Expo Go. Please run the Bubbly Android/iOS APK or Dev Build."
+                    ? "Native voice & video SDK is unavailable in Expo Go. Please run the Bydrop Android/iOS APK or Dev Build."
                     : (msg || "Could not initialize the call")
             );
             safeBack();
@@ -952,7 +952,7 @@ const CallScreen = () => {
                     <View style={styles.callTypeHeaderBadge}>
                         <Icons.PhoneCall size={14} color={colors.primary} weight="fill" />
                         <Typo size={12} color={colors.primary} fontWeight="700" style={{ letterSpacing: 0.5 }}>
-                            BUBBLY HD AUDIO
+                            BYDROP HD AUDIO
                         </Typo>
                     </View>
 

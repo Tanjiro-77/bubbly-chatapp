@@ -1,7 +1,8 @@
+import { sanitizeNavigationPath } from "../utils/deepLink";
+
 /**
  * Intercepts native deep-link Intents before Expo Router navigates.
- * Returning null on active AuthSession callbacks (oauthredirect) prevents Expo Router
- * from showing "Unmatched Route" while expo-auth-session finishes the Google OAuth flow.
+ * Validates schemes, hosts, route allowlists, and IDs to block malformed or malicious URLs.
  */
 export function redirectSystemPath({
     path,
@@ -10,12 +11,5 @@ export function redirectSystemPath({
     path: string;
     initial: boolean;
 }) {
-    try {
-        if (path && (path.includes("oauthredirect") || path.includes("oauth2redirect"))) {
-            return initial ? "/" : null;
-        }
-    } catch {
-        return "/";
-    }
-    return path;
+    return sanitizeNavigationPath(path, initial);
 }

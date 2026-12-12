@@ -1,14 +1,14 @@
-# Bubbly 💛
+# Bydrop 💛
 
 ### Connect Beyond Messages
 
-A full‑stack, real‑time messaging application for conversations, groups, stories, media sharing, GIFs, and audio/video communication — built with React Native, Expo, Node.js, and Socket.IO.
+Bydrop is a full-stack, real-time messaging application for conversations, groups, stories, media sharing, GIFs, and audio/video communication — built with React Native, Expo, Node.js, and Socket.IO.
 
 ---
 
 <p align="center">
   <a href="https://github.com/Tanjiro-77/bubbly-chatapp"><img src="https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github" alt="GitHub repository" /></a>
-  <a href="https://bubbly-chatapp.vercel.app/"><img src="https://img.shields.io/badge/Website-Visit-2563EB?style=for-the-badge&logo=vercel&logoColor=white" alt="Bubbly website" /></a>
+  <a href="https://bydrop.app"><img src="https://img.shields.io/badge/Website-Visit-2563EB?style=for-the-badge&logo=vercel&logoColor=white" alt="Bydrop website" /></a>
   <a href="https://github.com/Tanjiro-77/bubbly-chatapp/releases/latest"><img src="https://img.shields.io/badge/Latest_Release-v4.2.1-F59E0B?style=for-the-badge" alt="Latest release v4.2.1" /></a>
 </p>
 
@@ -62,7 +62,7 @@ A full‑stack, real‑time messaging application for conversations, groups, sto
 
 - **`InviteSheetModal`** — rich bottom sheet with SMS, WhatsApp, system Share, and copy-to-clipboard actions.
 - **Three tone presets** — Friendly, Quick, HD Calls — each with a distinct editable message template.
-- **Personal invite link** — `https://bubbly.app/u/<userId>` auto-generated per user.
+- **Personal invite link** — `https://bydrop.app/u/<userId>` auto-generated per user.
 - **Invite from New Conversation** — unregistered phone contacts show an "Invite via Link/SMS" button; invited numbers are tracked to avoid duplicate prompts.
 - **Invite from Profile** — "Invite Friends" action card in the profile modal opens the invite sheet.
 
@@ -89,7 +89,7 @@ A full‑stack, real‑time messaging application for conversations, groups, sto
 
 ## Table of Contents
 
-- [About Bubbly](#about-bubbly)
+- [About Bydrop](#about-bydrop)
 - [Application Screenshots](#application-screenshots)
 - [Features](#features)
   - [Accounts & Profiles](#accounts--profiles)
@@ -111,7 +111,7 @@ A full‑stack, real‑time messaging application for conversations, groups, sto
 - [Environment Configuration](#environment-configuration)
 - [Available Scripts](#available-scripts)
 - [API Overview](#api-overview)
-- [Real‑time Communication](#real-time-communication)
+- [Real-time Communication](#real-time-communication)
 - [Build & Distribution](#build--distribution)
 - [Verification](#verification)
 - [Security](#security)
@@ -122,9 +122,9 @@ A full‑stack, real‑time messaging application for conversations, groups, sto
 
 ---
 
-## About Bubbly
+## About Bydrop
 
-**Bubbly** is a mobile‑first, full‑stack messaging application built to bring everyday communication into one connected experience. It combines private conversations, group chats, stories, GIFs, media sharing, voice messages, and audio/video calls — all in a single application.
+**Bydrop** is a mobile-first, full-stack messaging application built to bring everyday communication into one connected experience. It combines private conversations, group chats, stories, GIFs, media sharing, voice messages, and audio/video calls — all in a single application.
 
 The repository contains four connected parts:
 
@@ -143,16 +143,16 @@ The repository contains four connected parts:
 ## Application Screenshots
 
 <p align="center">
-  <img src="./screenshots/1.png" width="160" alt="Bubbly Screenshot 1" />
-  <img src="./screenshots/2.png" width="160" alt="Bubbly Screenshot 2" />
-  <img src="./screenshots/3.png" width="160" alt="Bubbly Screenshot 3" />
-  <img src="./screenshots/4.png" width="160" alt="Bubbly Screenshot 4" />
-  <img src="./screenshots/5.png" width="160" alt="Bubbly Screenshot 5" />
+  <img src="./screenshots/1.png" width="160" alt="Bydrop Screenshot 1" />
+  <img src="./screenshots/2.png" width="160" alt="Bydrop Screenshot 2" />
+  <img src="./screenshots/3.png" width="160" alt="Bydrop Screenshot 3" />
+  <img src="./screenshots/4.png" width="160" alt="Bydrop Screenshot 4" />
+  <img src="./screenshots/5.png" width="160" alt="Bydrop Screenshot 5" />
 </p>
 <p align="center">
-  <img src="./screenshots/6.png" width="160" alt="Bubbly Screenshot 6" />
-  <img src="./screenshots/7.png" width="160" alt="Bubbly Screenshot 7" />
-  <img src="./screenshots/8.png" width="160" alt="Bubbly Screenshot 8" />
+  <img src="./screenshots/6.png" width="160" alt="Bydrop Screenshot 6" />
+  <img src="./screenshots/7.png" width="160" alt="Bydrop Screenshot 7" />
+  <img src="./screenshots/8.png" width="160" alt="Bydrop Screenshot 8" />
 </p>
 
 ---
@@ -188,7 +188,7 @@ The repository contains four connected parts:
 - **Chat folders / tags** — organise conversations by label.
 - **Archived chats** — hide conversations without deleting.
 - **Starred messages** — bookmark important messages across chats.
-- **QR code / Invite** — share your Bubbly profile link via QR.
+- **QR code / Invite** — share your Bydrop profile link via QR.
 
 ### Messaging
 
@@ -222,14 +222,14 @@ The repository contains four connected parts:
 
 ### Smart Invite System
 
-Bubbly makes growing your network effortless with a fully redesigned invite experience.
+Bydrop makes growing your network effortless with a fully redesigned invite experience.
 
 | Action | Detail |
 |---|---|
 | **SMS invite** | Pre-filled text with your personal link, opens native SMS composer |
 | **WhatsApp invite** | Deep-links into WhatsApp with the invite message |
 | **System Share** | Opens the OS share sheet for any other app |
-| **Copy invite link** | Copies `https://bubbly.app/u/<userId>` to clipboard via `expo-clipboard` |
+| **Copy invite link** | Copies `https://bydrop.app/u/<userId>` to clipboard via `expo-clipboard` |
 | **Copy invite text** | Copies the full formatted message |
 | **Tone presets** | Friendly 😊 · Quick ⚡ · HD Calls 📹 — each with a distinct editable template |
 | **Editable preview** | Full live preview of the invite message before sending |
@@ -241,7 +241,7 @@ The invite sheet can be opened from:
 ### Credential Completion Flow
 
 > [!IMPORTANT]
-> Bubbly syncs contacts by **phone number**. Email is used for account recovery and notification delivery. Both are required for all users. The credential-completion flow ensures legacy accounts are updated gracefully.
+> Bydrop syncs contacts by **phone number**. Email is used for account recovery and notification delivery. Both are required for all users. The credential-completion flow ensures legacy accounts are updated gracefully.
 
 - **`ContactCompletionModal`** — shown as a non-dismissible overlay the first time a user opens the app after upgrading, if their account is missing phone or email.
 - Logic is **per-user and directional**:
@@ -291,7 +291,7 @@ The invite sheet can be opened from:
 - **Input focus glow** — amber border highlight on active inputs.
 - Memoisation (`React.memo`, `useMemo`, `useCallback`) across all list-item components.
 - Robust keyboard handling, Android back-button support.
-- Custom deep-link scheme `bubbly://` and `com.arnav5569.chat://`.
+- Custom deep-link scheme `bydrop://` and `com.bydrop.chat://`.
 - `maxFontSizeMultiplier={1.3}` enforced on all Typo components for safe accessibility scaling.
 
 ### Performance & Caching
@@ -355,17 +355,25 @@ Screen mounts
 
 ```mermaid
 flowchart TD
-    A["Android / iOS App\n(React Native + Expo SDK 57)"] --> B["Auth Context\n(JWT · persistent session)"]
+    A["Android / iOS App
+    (React Native + Expo SDK 57)"] --> B["Auth Context
+    (JWT · persistent session)"]
     B -->|"REST (Axios)"| C["Express 5 + Node.js Backend"]
     B <-->|"Socket.IO"| D["Socket.IO Server"]
-    C --> E[("MongoDB\n(Mongoose)")]
+    C --> E[("MongoDB
+    (Mongoose)")]
     D --> E
-    C --> F["Agora Token Service\n(Voice & Video)"]
-    A --> G["Cloudinary\n(Media Upload)"]
-    A --> H["Two-tier Cache\n(Memory + AsyncStorage)"]
+    C --> F["Agora Token Service
+    (Voice & Video)"]
+    A --> G["Cloudinary
+    (Media Upload)"]
+    A --> H["Two-tier Cache
+    (Memory + AsyncStorage)"]
     H -->|"cache miss"| C
-    I["Website\n(TanStack Start)"] --> J["Vercel CDN"]
-    K["Web App\n(React 19 + Vite)"] -->|"REST + Socket.IO"| C
+    I["Website
+    (TanStack Start)"] --> J["Vercel CDN"]
+    K["Web App
+    (React 19 + Vite)"] -->|"REST + Socket.IO"| C
 ```
 
 ### Data & Messaging Flow
@@ -398,7 +406,7 @@ sequenceDiagram
 ## Project Structure
 
 ```text
-bubbly/
+bydrop/
 ├── backend/
 │   ├── config/
 │   │   └── db.ts                        # MongoDB connection
@@ -417,7 +425,6 @@ bubbly/
 │   │   ├── SavedMessage.ts
 │   │   ├── ScheduledMessage.ts
 │   │   ├── Story.ts
-│   │   ├── TranslationCache.ts
 │   │   └── User.ts
 │   ├── routes/
 │   │   ├── app.routes.ts
@@ -610,7 +617,7 @@ AGORA_APP_CERTIFICATE=your_agora_app_certificate
 # Cloudinary (media uploads)
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key
-CLOUDINARY_API_SECRET=your_api_secret
+CLOUDINARY_API_SECRET=your_cloud_secret
 ```
 
 ### Mobile — `frontend/.env`
@@ -736,9 +743,9 @@ EXPO_PUBLIC_API_URL=http://YOUR_LOCAL_IP:3000
 
 ---
 
-## Real‑time Communication
+## Real-time Communication
 
-Socket.IO powers Bubbly's real-time layer. The client reconnects with an exponential back-off (450 ms → 3 000 ms max) and a 3 500 ms connect timeout.
+Socket.IO powers Bydrop's real-time layer. The client reconnects with an exponential back-off (450 ms → 3 000 ms max) and a 3 500 ms connect timeout.
 
 | Module | Responsibility |
 |---|---|
@@ -785,11 +792,11 @@ eas build --platform ios --profile production
 ```
 
 > [!NOTE]
-> iOS builds require Apple Developer signing configuration in `eas.json`. The app bundle ID is `com.arnav5569.chat`, build number `11`, version code `12`.
+> iOS builds require Apple Developer signing configuration in `eas.json`. The app bundle ID is `com.bydrop.chat`, build number `11`, version code `12`.
 
 ### OTA Updates
 
-Bubbly is configured for Expo OTA updates (`runtimeVersion: appVersion`). Push JS-layer updates without a full store release:
+Bydrop is configured for Expo OTA updates (`runtimeVersion: appVersion`). Push JS-layer updates without a full store release:
 
 ```bash
 eas update --branch production --message "v4.2.1 hotfix"
@@ -810,13 +817,16 @@ eas update --branch production --message "v4.2.1 hotfix"
 
 ## Security
 
-- Keep all `.env` files out of version control (`.gitignore` enforced).
-- Never expose `JWT_SECRET`, MongoDB credentials, Cloudinary API secret, or Agora certificate.
-- Use HTTPS in production for all API and Socket.IO traffic.
-- Enforce auth & authorisation middleware on every protected endpoint.
+- Keep all `.env` files, keystores (`*.jks`, `*.keystore`, `*.p12`), and service account JSONs out of version control (`.gitignore` enforced).
+- Never expose `JWT_SECRET`, MongoDB credentials, Cloudinary API secret, GIPHY API key, Gemini/STT API keys, or Agora App Certificate in client code or `EXPO_PUBLIC_*` variables.
+- Use HTTPS/WSS in production for all API and Socket.IO traffic.
+- Enforce auth & authorisation middleware on every protected REST and Socket.IO endpoint.
 - Phone number and email are both required; neither can be omitted at registration or profile completion.
 - Scrub logs and screenshots of personally identifiable information before sharing.
-- Rate limiting applied to auth and translation endpoints (`rateLimit.ts`).
+- Rate limiting applied to auth, upload, Agora, GIPHY, error report, and translation endpoints.
+
+> [!CAUTION]
+> **Key Rotation Policy:** If any secret (`JWT_SECRET`, `MONGODB_URI` / `MONGO_URI`, `CLOUDINARY_API_SECRET`, `AGORA_APP_CERTIFICATE`, `GIPHY_API_KEY`, `GEMINI_API_KEY`, OAuth secrets, or FCM/service account keys) was ever hardcoded, shared in chat/screenshots, stored in a local `.env` backed up to cloud sync, or committed to git history, **rotate/revoke it immediately** in the provider dashboard before launching on Google Play Store.
 
 ---
 
@@ -840,7 +850,7 @@ Include the following when filing a bug report:
 - Expected vs actual behaviour.
 - Steps to reproduce (minimal reproduction preferred).
 - Error messages & stack traces.
-- Device model, OS version, and Bubbly version (`4.2.1`).
+- Device model, OS version, and Bydrop version (`4.2.1`).
 
 Submit via the [GitHub Issues page](https://github.com/Tanjiro-77/bubbly-chatapp/issues).
 
@@ -858,12 +868,12 @@ Refer to the license files in `backend/` and `frontend/` for applicable terms.
 
 ### Arnav Khari
 
-Creator and sole developer of Bubbly.
+Creator and sole developer of Bydrop.
 
-[GitHub Profile](https://github.com/Tanjiro-77) · [Source Repository](https://github.com/Tanjiro-77/bubbly-chatapp) · [Project Website](https://bubbly-chatapp.vercel.app/)
+[GitHub Profile](https://github.com/Tanjiro-77) · [Source Repository](https://github.com/Tanjiro-77/bubbly-chatapp) · [Project Website](https://bydrop.app/)
 
 **Built with 💛, curiosity, and a lot of code.**
 
-_Bubbly — Connect Beyond Messages._
+_Bydrop — Connect Beyond Messages._
 
 </div>

@@ -88,6 +88,9 @@ function sanitizePreferencesPayload(userDoc: any) {
             storyPrivacy: ALLOWED_STORY_PRIVACY.has(serverPrivacy.storyPrivacy)
                 ? serverPrivacy.storyPrivacy
                 : "everyone",
+            storyHiddenFrom: Array.isArray(serverPrivacy.storyHiddenFrom)
+                ? serverPrivacy.storyHiddenFrom.map((id: any) => String(id))
+                : [],
         },
         storagePrefs: stored.storagePrefs && typeof stored.storagePrefs === "object" ? stored.storagePrefs : undefined,
         updatedAt: typeof stored.updatedAt === "number" ? stored.updatedAt : 0,
@@ -107,7 +110,7 @@ export async function getUserPreferences(req: AuthRequest, res: Response): Promi
         }
 
         const userDoc = await User.findById(userId)
-            .select("notificationsEnabled callRingtone theme privacy appPreferences")
+            .select("notificationsEnabled callRingtone theme privacy appPreferences isModerator")
             .lean();
 
         if (!userDoc) {
@@ -117,7 +120,10 @@ export async function getUserPreferences(req: AuthRequest, res: Response): Promi
 
         res.json({
             success: true,
-            data: sanitizePreferencesPayload(userDoc),
+            data: {
+                ...sanitizePreferencesPayload(userDoc),
+                isModerator: Boolean((userDoc as any).isModerator),
+            },
         });
     } catch (error) {
         console.error("getUserPreferences error:", error);
@@ -233,6 +239,13 @@ export async function updateUserPreferences(req: AuthRequest, res: Response): Pr
             if (ALLOWED_STORY_PRIVACY.has(body.privacy.storyPrivacy)) {
                 nextPrivacy.storyPrivacy = body.privacy.storyPrivacy;
                 setDoc["privacy.storyPrivacy"] = body.privacy.storyPrivacy;
+            }
+            if (Array.isArray(body.privacy.storyHiddenFrom)) {
+                const safeIds = body.privacy.storyHiddenFrom
+                    .filter((id: unknown) => typeof id === "string" && /^[a-fA-F0-9]{24}$/.test(id))
+                    .slice(0, 500);
+                nextPrivacy.storyHiddenFrom = safeIds;
+                setDoc["privacy.storyHiddenFrom"] = safeIds;
             }
             currentPrefs.privacy = nextPrivacy;
         }

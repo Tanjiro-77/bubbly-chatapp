@@ -1,10 +1,29 @@
 import { Request, Response } from "express";
+import crypto from "crypto";
 import User from "../modals/User";
+import Conversation from "../modals/Conversation";
+import SavedMessage from "../modals/SavedMessage";
+import ScheduledMessage from "../modals/ScheduledMessage";
+import Story from "../modals/Story";
 import bcrypt from "bcryptjs";
 import { generateToken } from "../utils/token";
 import { normalizePhone, getLast10Digits } from "./contact.controller";
+import { AuthRequest } from "../middleware/auth";
+import { checkRateLimit } from "../utils/rateLimit";
+import { getIO, userRoom } from "../socket/io";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BCRYPT_ROUNDS = 12;
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+function disconnectUserSockets(userId: string) {
+    try {
+        const io = getIO();
+        io.in(userRoom(userId)).disconnectSockets(true);
+    } catch {
+        // Socket IO may not be initialized in unit tests
+    }
+}
 
 export const registerUser = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -93,8 +112,8 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
 
         const user = new User(userDoc);
 
-        // Hash the password
-        const salt = await bcrypt.genSalt(10);
+        // Hash the password with bcrypt cost >= 12
+        const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
         user.password = await bcrypt.hash(password, salt);
 
         // Save the user
@@ -127,10 +146,16 @@ export const loginUser = async (req: Request, res: Response): Promise<void> => {
             return;
         }
         let user = null;
+        let identifierKey = "";
         if (typeof phoneNumber === "string" && phoneNumber.trim()) {
             const cleaned = normalizePhone(phoneNumber);
             if (cleaned.length < 7 || cleaned.length > 18) {
                 res.status(400).json({ success: false, msg: "Please enter a valid phone number" });
+                return;
+            }
+            identifierKey = `login_id:${cleaned}`;
+            if (!checkRateLimit(identifierKey, 5, 60_000)) {
+                res.status(429).json({ success: false, msg: "Too many login attempts. Please wait a minute." });
                 return;
             }
             const l10 = getLast10Digits(cleaned);
@@ -138,32 +163,37 @@ export const loginUser = async (req: Request, res: Response): Promise<void> => {
             if (l10.length >= 10) {
                 phoneConditions.push({ phoneNumber: { $regex: `${l10}$` } });
             }
-            user = await User.findOne({ $or: phoneConditions });
+            user = await User.findOne({ isDeleted: { $ne: true }, $or: phoneConditions });
         } else if (typeof email === "string" && email.trim()) {
             const normalizedEmail = email.trim().toLowerCase();
+            identifierKey = `login_id:${normalizedEmail}`;
+            if (!checkRateLimit(identifierKey, 5, 60_000)) {
+                res.status(429).json({ success: false, msg: "Too many login attempts. Please wait a minute." });
+                return;
+            }
             // Also allow entering a phone number inside the email field as convenience
             if (!normalizedEmail.includes("@") && /^\+?[\d\s\-()]{7,18}$/.test(email.trim())) {
                 const cleaned = normalizePhone(email);
                 const l10 = getLast10Digits(cleaned);
                 const phoneConditions: any[] = [{ phoneNumber: { $eq: cleaned } }];
                 if (l10.length >= 10) phoneConditions.push({ phoneNumber: { $regex: `${l10}$` } });
-                user = await User.findOne({ $or: phoneConditions });
+                user = await User.findOne({ isDeleted: { $ne: true }, $or: phoneConditions });
             } else {
-                user = await User.findOne({ email: { $eq: normalizedEmail } });
+                user = await User.findOne({ isDeleted: { $ne: true }, email: { $eq: normalizedEmail } });
             }
         } else {
             res.status(400).json({ success: false, msg: "Invalid Credentials" });
             return;
         }
 
-        if (!user) {
+        if (!user || user.isDeleted) {
             res.status(400).json({ success: false, msg: "Invalid Credentials" });
             return;
         }
 
-        // Compare passwords
+        // Compare passwords without leaking auth provider details on failure
         if (!user.password) {
-            res.status(400).json({ success: false, msg: "Please sign in using Google" });
+            res.status(400).json({ success: false, msg: "Invalid Credentials" });
             return;
         }
 
@@ -297,6 +327,10 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
         });
 
         if (user) {
+            if (user.isDeleted) {
+                res.status(401).json({ success: false, msg: "This account has been deleted" });
+                return;
+            }
             let updated = false;
             if (cleanGoogleId && !user.googleId) {
                 user.googleId = cleanGoogleId;
@@ -341,5 +375,255 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
             return;
         }
         res.status(500).json({ success: false, msg: "Google authentication failed" });
+    }
+};
+
+/**
+ * Revokes all active JWTs for the current user by incrementing tokenVersion.
+ * POST /auth/logout
+ */
+export const logoutUser = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const userId = req.userId;
+        if (!userId) {
+            res.status(401).json({ success: false, msg: "Unauthorized" });
+            return;
+        }
+
+        const pushToken = typeof req.body?.pushToken === "string" ? req.body.pushToken.trim() : "";
+        const update: Record<string, any> = { $inc: { tokenVersion: 1 } };
+        if (pushToken) {
+            update.$pull = { pushTokens: pushToken };
+        }
+
+        await User.findByIdAndUpdate(userId, update);
+        disconnectUserSockets(userId);
+
+        res.json({ success: true, msg: "Signed out successfully" });
+    } catch {
+        res.status(500).json({ success: false, msg: "Failed to sign out" });
+    }
+};
+
+/**
+ * Changes password for authenticated local-auth user and revokes previous JWTs.
+ * POST /auth/change-password
+ */
+export const changePassword = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const userId = req.userId;
+        if (!userId) {
+            res.status(401).json({ success: false, msg: "Unauthorized" });
+            return;
+        }
+
+        const { currentPassword, newPassword } = req.body ?? {};
+        if (typeof currentPassword !== "string" || typeof newPassword !== "string") {
+            res.status(400).json({ success: false, msg: "Current and new password are required" });
+            return;
+        }
+        if (newPassword.length < 8 || newPassword.length > 128) {
+            res.status(400).json({ success: false, msg: "New password must be between 8 and 128 characters" });
+            return;
+        }
+
+        const user = await User.findById(userId);
+        if (!user || user.isDeleted || !user.password) {
+            res.status(400).json({ success: false, msg: "Password change unavailable for this account" });
+            return;
+        }
+
+        const matched = await bcrypt.compare(currentPassword, user.password);
+        if (!matched) {
+            res.status(400).json({ success: false, msg: "Current password is incorrect" });
+            return;
+        }
+
+        const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
+        user.password = await bcrypt.hash(newPassword, salt);
+        user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+        await user.save();
+
+        disconnectUserSockets(userId);
+        const token = generateToken(user);
+
+        res.json({ success: true, msg: "Password updated successfully", token });
+    } catch {
+        res.status(500).json({ success: false, msg: "Failed to change password" });
+    }
+};
+
+/**
+ * Generates a cryptographically random, single-use, user-bound 15-minute password reset token.
+ * POST /auth/password-reset/request
+ */
+export const requestPasswordReset = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+        if (!rawEmail || !EMAIL_REGEX.test(rawEmail)) {
+            res.status(400).json({ success: false, msg: "Valid email address is required" });
+            return;
+        }
+
+        if (!checkRateLimit(`pw_reset_req:${rawEmail}`, 3, 60 * 60 * 1000)) {
+            res.status(429).json({ success: false, msg: "Too many password reset requests. Try again later." });
+            return;
+        }
+
+        const user = await User.findOne({ email: { $eq: rawEmail }, isDeleted: { $ne: true } })
+            .select("_id email")
+            .lean();
+
+        if (user) {
+            const rawToken = crypto.randomBytes(32).toString("hex");
+            const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+            await User.findByIdAndUpdate(user._id, {
+                $set: {
+                    passwordResetTokenHash: tokenHash,
+                    passwordResetExpiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+                },
+            });
+            // Intentionally never log or return rawToken in HTTP response
+        }
+
+        res.json({
+            success: true,
+            msg: "If an account exists for that email, a password reset link has been issued.",
+        });
+    } catch {
+        res.status(500).json({ success: false, msg: "Failed to process password reset request" });
+    }
+};
+
+/**
+ * Consumes a single-use user-bound password reset token, updates password, and revokes all prior JWTs.
+ * POST /auth/password-reset/confirm
+ */
+export const confirmPasswordReset = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { email, token, newPassword } = req.body ?? {};
+        const rawEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+        const rawToken = typeof token === "string" ? token.trim() : "";
+
+        if (!rawEmail || !EMAIL_REGEX.test(rawEmail) || !/^[a-f0-9]{64}$/i.test(rawToken)) {
+            res.status(400).json({ success: false, msg: "Invalid or expired reset token" });
+            return;
+        }
+        if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 128) {
+            res.status(400).json({ success: false, msg: "New password must be between 8 and 128 characters" });
+            return;
+        }
+
+        const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+        const now = new Date();
+
+        const user = await User.findOneAndUpdate(
+            {
+                email: { $eq: rawEmail },
+                isDeleted: { $ne: true },
+                passwordResetTokenHash: tokenHash,
+                passwordResetExpiresAt: { $gt: now },
+            },
+            {
+                $set: {
+                    passwordResetTokenHash: null,
+                    passwordResetExpiresAt: null,
+                },
+                $inc: { tokenVersion: 1 },
+            },
+            { new: true }
+        );
+
+        if (!user) {
+            res.status(400).json({ success: false, msg: "Invalid or expired reset token" });
+            return;
+        }
+
+        const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
+        user.password = await bcrypt.hash(newPassword, salt);
+        await user.save();
+
+        disconnectUserSockets(user._id.toString());
+        res.json({ success: true, msg: "Password has been reset successfully" });
+    } catch {
+        res.status(500).json({ success: false, msg: "Failed to reset password" });
+    }
+};
+
+/**
+ * Permanently deletes/anonymizes the authenticated user's account, wipes PII, and revokes all tokens.
+ * DELETE /api/users/me
+ */
+export const deleteMyAccount = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const userId = req.userId;
+        if (!userId) {
+            res.status(401).json({ success: false, msg: "Unauthorized" });
+            return;
+        }
+
+        const updated = await User.findByIdAndUpdate(
+            userId,
+            {
+                $set: {
+                    isDeleted: true,
+                    deletedAt: new Date(),
+                    name: "Deleted User",
+                    avatar: "",
+                    password: "",
+                    isOnline: false,
+                    lastSeen: null,
+                    pushTokens: [],
+                    blockedUsers: [],
+                    recentSearches: [],
+                    appPreferences: {},
+                    customStatus: { emoji: "", text: "", updatedAt: null },
+                    e2eePublicKey: "",
+                    e2eeKeyFingerprint: "",
+                    e2eeKeyBackup: null,
+                    passwordResetTokenHash: null,
+                    passwordResetExpiresAt: null,
+                },
+                $unset: {
+                    email: "",
+                    phoneNumber: "",
+                    googleId: "",
+                },
+                $inc: { tokenVersion: 1 },
+            },
+            { new: true }
+        ).select("_id isDeleted");
+
+        if (!updated) {
+            res.status(404).json({ success: false, msg: "User not found" });
+            return;
+        }
+
+        await Promise.allSettled([
+            SavedMessage.deleteMany({ userId }),
+            ScheduledMessage.deleteMany({ senderId: userId }),
+            Story.deleteMany({ userId }),
+            Conversation.updateMany(
+                { participants: userId, type: "group" },
+                {
+                    $pull: {
+                        participants: userId,
+                        admins: userId,
+                        pinnedBy: userId,
+                        archivedBy: userId,
+                        mutedBy: { userId },
+                    },
+                }
+            ),
+            Conversation.updateMany(
+                { participants: userId, type: "direct" },
+                { $addToSet: { deletedFor: userId } }
+            ),
+        ]);
+
+        disconnectUserSockets(userId);
+        res.json({ success: true, msg: "Account permanently deleted" });
+    } catch {
+        res.status(500).json({ success: false, msg: "Failed to delete account" });
     }
 };

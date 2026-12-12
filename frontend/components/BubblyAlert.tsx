@@ -50,7 +50,7 @@ function notify() {
 
 /**
  * Drop-in replacement for React Native's native Alert.alert
- * with Bubbly's Honey Amber glass card UI, contextual icon medallions,
+ * with Bydrop's Honey Amber glass card UI, contextual icon medallions,
  * smooth spring animation, and queued presentation.
  */
 export function showBubblyAlert(
@@ -154,7 +154,7 @@ function resolveAppearance(item: QueuedAlert): {
             borderTint: "rgba(245, 158, 11, 0.25)",
             badgeBg: "#fef3c7",
             badgeText: "#b45309",
-            tag: "BUBBLY",
+            tag: "BYDROP",
         };
     }
 
@@ -165,7 +165,7 @@ function resolveAppearance(item: QueuedAlert): {
         borderTint: "rgba(245, 158, 11, 0.25)",
         badgeBg: "#fef3c7",
         badgeText: "#b45309",
-        tag: "BUBBLY",
+        tag: "BYDROP",
     };
 }
 
@@ -271,7 +271,7 @@ export const BubblyAlertHost: React.FC = () => {
                     style={styles.topStrip}
                 />
 
-                {/* Official Bubbly App Logo Medallion */}
+                {/* Official Bydrop App Logo Medallion */}
                 <View style={styles.medallionWrap}>
                     <View
                         style={[

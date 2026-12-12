@@ -38,6 +38,15 @@ import {
     setHapticStrength,
 } from "../../utils/haptics";
 import { useAuth } from "../../contexts/authContext";
+import { API_URL } from "../../constants";
+import { getAuthToken, hasUserPin } from "../../utils/secureStore";
+import { checkServerBackupAvailable } from "../../utils/e2ee";
+import {
+    ChangePasswordModal,
+    EncryptedBackupModal,
+    ModeratorQueueModal,
+} from "../../components/SettingsSecurityModals";
+import { StoryPrivacyModal } from "../../components/StoryPrivacyModal";
 import {
     getPushRegistrationStatus,
     PushRegistrationSnapshot,
@@ -104,9 +113,9 @@ import {
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
 const BUG_REPORT_URL =
-    "mailto:arnavkhari.77@gmail.com?subject=Bubbly%20Bug%20Report&body=Describe%20the%20bug%20you%20encountered%3A%0A%0A";
+    "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20Bug%20Report&body=Describe%20the%20bug%20you%20encountered%3A%0A%0A";
 const FEEDBACK_EMAIL =
-    "mailto:arnavkhari.77@gmail.com?subject=Bubbly%20Feedback&body=Hi%20Arnav%2C%0A%0A";
+    "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20Feedback&body=Hi%20Arnav%2C%0A%0A";
 
 const APP_VERSION: string = Constants.expoConfig?.version ?? "4.2.1";
 
@@ -291,7 +300,12 @@ const PermissionRow: React.FC<PermissionRowProps> = ({
 
 export default function SettingsScreen() {
     const router = useRouter();
-    const { user, signOut } = useAuth();
+    const { user, signOut, updateToken } = useAuth();
+    const [showChangePassword, setShowChangePassword] = useState(false);
+    const [showEncryptedBackup, setShowEncryptedBackup] = useState(false);
+    const [hasKeyBackup, setHasKeyBackup] = useState(false);
+    const [showModeratorQueue, setShowModeratorQueue] = useState(false);
+    const [isModeratorRole, setIsModeratorRole] = useState(Boolean(user?.isModerator));
 
     const [notificationsEnabled, setNotificationsEnabled] = useState(true);
     const [soundEnabled, setSoundEnabled] = useState(true);
@@ -309,6 +323,7 @@ export default function SettingsScreen() {
     const [focusEnabled, setFocusEnabled] = useState(false);
     const [reminders, setReminders] = useState<SavedMessageReminder[]>([]);
     const [showReminders, setShowReminders] = useState(false);
+    const [showStoryPrivacy, setShowStoryPrivacy] = useState(false);
     const [pushStatus, setPushStatus] = useState<PushRegistrationSnapshot>(() => getPushRegistrationStatus());
     const [refreshingPush, setRefreshingPush] = useState(false);
 
@@ -345,6 +360,7 @@ export default function SettingsScreen() {
             setQuietHours(bundle.quietHours);
             setFavoriteReactions(bundle.favoriteReactions);
             setPrivacyPrefs(bundle.privacy);
+            setIsModeratorRole(Boolean(user?.isModerator || bundle.isModerator));
             setFocusEnabled(focusCfg.enabled);
             setReminders(remList);
         } catch (_) {
@@ -356,6 +372,7 @@ export default function SettingsScreen() {
     useEffect(() => {
         hydrateSettings();
         refreshPermissions();
+        checkServerBackupAvailable().then(setHasKeyBackup).catch(() => {});
         const unsubPush = subscribePushStatus(setPushStatus);
         const unsubFeature = subscribeFeatureUpdates(() => {
             loadEffectivePreferences(user?.id)
@@ -473,13 +490,12 @@ export default function SettingsScreen() {
         setAppLockEnabled(value);
         try {
             await persistPreferencesPatch({ appLockEnabled: value }, { userId: user?.id });
-            const pinKey = user?.id ? `@bubbly_vault_pin_${user.id}` : "@bubbly_vault_pin";
-            const existingPin = value ? await AsyncStorage.getItem(pinKey) : null;
+            const existingPin = value ? await hasUserPin(user?.id || "default") : false;
             BubblyAlert.alert(
                 value ? "App Lock Enabled" : "App Lock Disabled",
                 value
                     ? (existingPin
-                        ? "Bubbly will require your 4-digit Vault PIN after your configured grace period."
+                        ? "Bydrop will require your 4-digit Vault PIN after your configured grace period."
                         : "App Lock is active! On your next launch or resume you will set your 4-digit App PIN.")
                     : "App lock protection has been turned off."
             );
@@ -506,32 +522,53 @@ export default function SettingsScreen() {
     const handleDeleteAccount = useCallback(() => {
         BubblyAlert.alert(
             "Delete Account",
-            "This will permanently delete your account and all your data. This action cannot be undone.",
+            "This will permanently delete your account, profile, and server data. This action cannot be undone.",
             [
                 { text: "Cancel", style: "cancel" },
                 {
-                    text: "Delete",
+                    text: "Delete Forever",
                     style: "destructive",
-                    onPress: () => {
-                        BubblyAlert.alert(
-                            "Contact Support",
-                            "Please email us to complete account deletion.",
-                            [
-                                {
-                                    text: "Email Us",
-                                    onPress: () =>
-                                        openLink(
-                                            "mailto:arnavkhari.77@gmail.com?subject=Delete%20My%20Bubbly%20Account"
-                                        ),
-                                },
-                                { text: "Cancel", style: "cancel" },
-                            ]
-                        );
+                    onPress: async () => {
+                        try {
+                            const jwt = await getAuthToken();
+                            if (!jwt) {
+                                BubblyAlert.alert("Error", "You must be signed in to delete your account.");
+                                return;
+                            }
+                            const res = await fetch(`${API_URL}/api/users/me`, {
+                                method: "DELETE",
+                                headers: { Authorization: `Bearer ${jwt}` },
+                            });
+                            const data = await res.json().catch(() => null);
+                            if (!res.ok || !data?.success) {
+                                BubblyAlert.alert(
+                                    "Could Not Delete Account",
+                                    data?.msg || "Please check your connection and try again, or contact support.",
+                                    [
+                                        {
+                                            text: "Email Support",
+                                            onPress: () =>
+                                                openLink(
+                                                    "mailto:arnavkhari.77@gmail.com?subject=Delete%20My%20Bydrop%20Account"
+                                                ),
+                                        },
+                                        { text: "OK", style: "cancel" },
+                                    ]
+                                );
+                                return;
+                            }
+                            await signOut();
+                        } catch {
+                            BubblyAlert.alert(
+                                "Network Error",
+                                "Could not reach the server. Please try again when online."
+                            );
+                        }
                     },
                 },
             ]
         );
-    }, []);
+    }, [signOut]);
 
     return (
         <ScreenWrapper backgroundColor={colors.neutral100} style={{ backgroundColor: colors.neutral100 }}>
@@ -1050,7 +1087,7 @@ export default function SettingsScreen() {
                                         maxWidth: "82%",
                                     }, borderStyle]}>
                                         <Typo size={previewFontSize} color={colors.neutral800}>
-                                            Bubbly v{APP_VERSION} looks super crisp! ✨
+                                            Bydrop v{APP_VERSION} looks super crisp! ✨
                                         </Typo>
                                     </View>
                                     <View style={[{
@@ -1259,6 +1296,21 @@ export default function SettingsScreen() {
                 <SectionLabel label="Privacy & Security" />
                 <SectionCard>
                     <Row
+                        icon="cloud-upload"
+                        iconColor={hasKeyBackup ? "#16a34a" : colors.primaryDark}
+                        iconBg={hasKeyBackup ? "#16a34a1F" : colors.primaryLight + "66"}
+                        label="Encrypted Chat Backup"
+                        subtitle={
+                            hasKeyBackup
+                                ? "Backed Up · Protected with your passphrase"
+                                : "Not Backed Up · Protect keys for new devices"
+                        }
+                        onPress={() => {
+                            hapticTap("medium");
+                            setShowEncryptedBackup(true);
+                        }}
+                    />
+                    <Row
                         icon="lock"
                         iconColor="#16a34a"
                         iconBg="#16a34a1F"
@@ -1382,6 +1434,21 @@ export default function SettingsScreen() {
                         icon="visibility-off"
                         iconColor="#16a34a"
                         iconBg="#16a34a1F"
+                        label="Hide Story From..."
+                        subtitle={
+                            (privacyPrefs.storyHiddenFrom?.length || 0) === 0
+                                ? "All contacts can view your Stories"
+                                : `${privacyPrefs.storyHiddenFrom?.length} contact${privacyPrefs.storyHiddenFrom?.length === 1 ? "" : "s"} hidden`
+                        }
+                        onPress={() => {
+                            hapticTap("medium");
+                            setShowStoryPrivacy(true);
+                        }}
+                    />
+                    <Row
+                        icon="visibility-off"
+                        iconColor="#16a34a"
+                        iconBg="#16a34a1F"
                         label="Hide Notification Preview"
                         subtitle="Hide sender text in in-app alerts & reminders"
                         right={
@@ -1478,13 +1545,30 @@ export default function SettingsScreen() {
                         }}
                     />
                     <Row
+                        icon="cloud-upload"
+                        iconColor={hasKeyBackup ? "#16a34a" : colors.primaryDark}
+                        iconBg={hasKeyBackup ? "#16a34a1F" : colors.primaryLight + "66"}
+                        label="Encrypted Chat Backup"
+                        subtitle={
+                            hasKeyBackup
+                                ? "Backed Up · Protected with your passphrase"
+                                : "Not Backed Up · Protect keys for new devices"
+                        }
+                        onPress={() => {
+                            hapticTap("medium");
+                            setShowEncryptedBackup(true);
+                        }}
+                    />
+                    <Row
                         icon="lock"
                         iconColor="#16a34a"
                         iconBg="#16a34a1F"
                         label="Change Password"
-                        onPress={() =>
-                            BubblyAlert.alert("Change Password", "Password updates can be requested through account settings.")
-                        }
+                        subtitle="Update your password and revoke active sessions"
+                        onPress={() => {
+                            hapticTap("medium");
+                            setShowChangePassword(true);
+                        }}
                     />
                     <Row
                         icon="policy"
@@ -1531,7 +1615,7 @@ export default function SettingsScreen() {
                     <Row
                         icon="info"
                         iconColor={colors.neutral700}
-                        label="About Bubbly"
+                        label="About Bydrop"
                         onPress={() => router.push("/(main)/about")}
                     />
                     <Row
@@ -1544,7 +1628,7 @@ export default function SettingsScreen() {
                             try {
                                 const json = await exportLocalPreferencesSnapshot();
                                 await Share.share({
-                                    title: "Bubbly Preferences Backup",
+                                    title: "Bydrop Preferences Backup",
                                     message: json,
                                 });
                             } catch {
@@ -1598,6 +1682,19 @@ export default function SettingsScreen() {
                 {/* ── Account ── */}
                 <SectionLabel label="Account" />
                 <SectionCard>
+                    {isModeratorRole && (
+                        <Row
+                            icon="gavel"
+                            iconColor={colors.primaryDark}
+                            iconBg={colors.primaryLight}
+                            label="Moderation Queue"
+                            subtitle="Review reported messages, users & crash reports"
+                            onPress={() => {
+                                hapticTap("medium");
+                                setShowModeratorQueue(true);
+                            }}
+                        />
+                    )}
                     <Row
                         icon="logout"
                         iconColor={colors.rose}
@@ -1619,7 +1716,7 @@ export default function SettingsScreen() {
 
                 <View style={styles.footer}>
                     <Typo size={12} color={colors.neutral400} fontWeight="600">
-                        Bubbly v{APP_VERSION} · Flagship Edition
+                        Bydrop v{APP_VERSION} · Flagship Edition
                     </Typo>
                     <Typo size={11} color={colors.neutral400} style={{ marginTop: 2 }}>
                         Made with care for seamless connection
@@ -1648,6 +1745,50 @@ export default function SettingsScreen() {
                     });
                 }}
                 onClose={() => setShowReminders(false)}
+            />
+
+            <ChangePasswordModal
+                visible={showChangePassword}
+                onClose={() => setShowChangePassword(false)}
+                onTokenUpdated={updateToken}
+                onRequireRelogin={signOut}
+            />
+
+            <EncryptedBackupModal
+                visible={showEncryptedBackup}
+                userId={user?.id}
+                isBackedUp={hasKeyBackup}
+                onClose={() => setShowEncryptedBackup(false)}
+                onBackupComplete={() => setHasKeyBackup(true)}
+            />
+
+            {isModeratorRole && (
+                <ModeratorQueueModal
+                    visible={showModeratorQueue}
+                    onClose={() => setShowModeratorQueue(false)}
+                />
+            )}
+
+            <StoryPrivacyModal
+                visible={showStoryPrivacy}
+                selectedIds={privacyPrefs.storyHiddenFrom || []}
+                currentUserId={user?.id}
+                onClose={() => setShowStoryPrivacy(false)}
+                onSave={async (nextIds) => {
+                    const nextPrivacy: PrivacyPrefsConfig = {
+                        ...privacyPrefs,
+                        storyPrivacy: nextIds.length > 0 ? "except" : "everyone",
+                        storyHiddenFrom: nextIds,
+                    };
+                    setPrivacyPrefs(nextPrivacy);
+                    if (isSocketConnected()) {
+                        updatePrivacy({
+                            storyHiddenFrom: nextIds,
+                            storyPrivacy: nextPrivacy.storyPrivacy,
+                        });
+                    }
+                    await persistPreferencesPatch({ privacy: nextPrivacy }, { userId: user?.id });
+                }}
             />
         </ScreenWrapper>
     );

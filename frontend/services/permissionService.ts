@@ -71,8 +71,8 @@ export const PERMISSION_METADATA: Record<PermissionKey, PermissionMetadata> = {
         key: 'contacts',
         title: 'Contacts',
         subtitle: 'Sync phone contacts & find friends',
-        description: 'Discover friends in your phonebook who use Bubbly and start conversations in 1 tap.',
-        features: ['Find friends on Bubbly', '1-tap contact sync', 'Invite contacts'],
+        description: 'Discover friends in your phonebook who use Bydrop and start conversations in 1 tap.',
+        features: ['Find friends on Bydrop', '1-tap contact sync', 'Invite contacts'],
         icon: 'contacts',
         isOptional: true,
     },
@@ -273,7 +273,7 @@ export const requestPermissionByKey = async (key: PermissionKey): Promise<Single
 };
 
 /**
- * Open Device Settings for Bubbly (when permission is permanently denied)
+ * Open Device Settings for Bydrop (when permission is permanently denied)
  */
 export const openDeviceSettings = async (): Promise<void> => {
     try {

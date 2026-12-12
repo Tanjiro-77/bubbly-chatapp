@@ -15,7 +15,10 @@ import {
     Platform,
     Share,
     TextInput,
+    Modal,
+    ActivityIndicator,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { BubblyAlert } from "../../components/BubblyAlert";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Icons from "phosphor-react-native";
@@ -30,10 +33,18 @@ import { hapticTap } from "../../utils/haptics";
 import {
     callInvite,
     toggleMuteConversation,
+    onConversationMuted,
+    getConversations,
+    getGroupInvite,
+    regenerateInvite,
     getUserStatus,
     onUserStatus,
     deleteConversation,
 } from "../../socket/socketEvents";
+import { ReportContentModal } from "../../components/ReportContentModal";
+import { BydropQrSvg } from "../../components/BydropQrSvg";
+import { ProfileCardSkeleton } from "../../components/SkeletonLoader";
+import moment from "moment";
 import { useAuth } from "../../contexts/authContext";
 import {
     CHAT_FOLDER_META,
@@ -66,21 +77,45 @@ const ContactProfileScreen = () => {
     const [folderTag, setFolderTag] = useState<ChatFolderTag | null>(null);
     const [showScratchpad, setShowScratchpad] = useState(false);
     const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
+    const [loadingSafety, setLoadingSafety] = useState<boolean>(() => Boolean(userIdStr && isDirect !== "false"));
+    const [showReportModal, setShowReportModal] = useState(false);
+    const [groupInviteCode, setGroupInviteCode] = useState<string | null>(null);
+    const [isGroupAdmin, setIsGroupAdmin] = useState(false);
+    const [showGroupQrModal, setShowGroupQrModal] = useState(false);
+    const [loadingGroupQr, setLoadingGroupQr] = useState(false);
+    const [copiedGroupLink, setCopiedGroupLink] = useState(false);
 
     useEffect(() => {
-        if (!currentUser?.id || !userIdStr || isDirect === "false") return;
+        if (!currentUser?.id || !userIdStr || isDirect === "false") {
+            setLoadingSafety(false);
+            return;
+        }
         let cancelled = false;
+        setLoadingSafety(true);
+        const timer = setTimeout(() => {
+            if (!cancelled) setLoadingSafety(false);
+        }, 3000);
         Promise.all([
             ensureIdentityKeyPair(currentUser.id),
             fetchBatchPublicKeys([userIdStr]),
         ]).then(([myKeys, peerMap]) => {
             if (cancelled) return;
+            clearTimeout(timer);
+            setLoadingSafety(false);
             const peerPub = peerMap[userIdStr]?.publicKey;
             if (myKeys?.publicKey && peerPub) {
                 setSafetyNumber(computeSafetyNumber(currentUser.id!, myKeys.publicKey, userIdStr, peerPub));
             }
-        }).catch(() => {});
-        return () => { cancelled = true; };
+        }).catch(() => {
+            if (!cancelled) {
+                clearTimeout(timer);
+                setLoadingSafety(false);
+            }
+        });
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     }, [currentUser?.id, userIdStr, isDirect]);
 
     const entityKey = conversationIdStr || userIdStr;
@@ -130,7 +165,7 @@ const ContactProfileScreen = () => {
         const initialHandler = (res: any) => {
             if (res?.success && res.data && res.data.userId === userIdStr) {
                 setIsOnline(!!res.data.isOnline);
-                if (res.data.lastSeen) setLastSeen(res.data.lastSeen);
+                if (res.data.lastSeen !== undefined) setLastSeen(res.data.lastSeen || null);
                 if (res.data.customStatus) setContactCustomStatus(res.data.customStatus);
             }
         };
@@ -144,6 +179,72 @@ const ContactProfileScreen = () => {
             getUserStatus(initialHandler, true);
         };
     }, [userIdStr, isDirectChat]);
+
+    // ── Hydrate Mute State & Group Invite State ──
+    useEffect(() => {
+        if (!conversationIdStr) return;
+        const convHandler = (res: any) => {
+            if (!res?.success || !Array.isArray(res.data)) return;
+            const found = res.data.find((c: any) => c._id === conversationIdStr);
+            if (found) {
+                setIsMuted(Boolean(found.isMuted));
+                if (found.inviteCode) setGroupInviteCode(found.inviteCode);
+                if (!isDirectChat && currentUser?.id) {
+                    const myId = String(currentUser.id);
+                    const creatorMatch = String(found.createdBy || "") === myId;
+                    const adminMatch = Array.isArray(found.admins) &&
+                        found.admins.some((a: any) => String(a?._id || a) === myId);
+                    setIsGroupAdmin(creatorMatch || adminMatch);
+                }
+            }
+        };
+        const muteHandler = (res: any) => {
+            if (res?.success && res.data?.conversationId === conversationIdStr) {
+                setIsMuted(Boolean(res.data.isMuted));
+            }
+        };
+        const inviteReadHandler = (res: any) => {
+            setLoadingGroupQr(false);
+            if (res?.success && res.data?.inviteCode) {
+                setGroupInviteCode(res.data.inviteCode);
+                if (typeof res.data.isAdmin === "boolean") setIsGroupAdmin(res.data.isAdmin);
+            }
+        };
+        const inviteRotHandler = (res: any) => {
+            setLoadingGroupQr(false);
+            if (res?.success && res.data?.inviteCode) {
+                setGroupInviteCode(res.data.inviteCode);
+                hapticTap("celebration");
+            } else if (res && res.success === false) {
+                BubblyAlert.alert("Invite", res.msg || "Could not regenerate invite");
+            }
+        };
+        getConversations(convHandler);
+        onConversationMuted(muteHandler);
+        if (!isDirectChat) {
+            getGroupInvite(inviteReadHandler);
+            regenerateInvite(inviteRotHandler);
+        }
+        getConversations(null);
+        return () => {
+            getConversations(convHandler, true);
+            onConversationMuted(muteHandler, true);
+            if (!isDirectChat) {
+                getGroupInvite(inviteReadHandler, true);
+                regenerateInvite(inviteRotHandler, true);
+            }
+        };
+    }, [conversationIdStr, isDirectChat, currentUser?.id]);
+
+    const openGroupQrModal = () => {
+        if (!conversationIdStr || isDirectChat) return;
+        hapticTap("medium");
+        setShowGroupQrModal(true);
+        if (!groupInviteCode) {
+            setLoadingGroupQr(true);
+        }
+        getGroupInvite({ conversationId: conversationIdStr });
+    };
 
     // ── Call Handlers ──
     const handleStartCall = (kind: "voice" | "video") => {
@@ -250,7 +351,7 @@ const ContactProfileScreen = () => {
         try {
             await Share.share({
                 title: `Contact - ${displayName}`,
-                message: `Connect with ${displayName} on Bubbly Messenger! ✨`,
+                message: `Connect with ${displayName} on Bydrop Messenger! ✨`,
             });
         } catch (_) {}
     };
@@ -286,7 +387,11 @@ const ContactProfileScreen = () => {
                         </Typo>
                         <Typo size={13} color={colors.neutral500} fontWeight="500">
                             {isDirectChat
-                                ? (isOnline ? "Active Now 🟢" : "Bubbly Contact ✨")
+                                ? isOnline
+                                    ? "Active Now 🟢"
+                                    : lastSeen
+                                    ? `Last seen ${moment(lastSeen).fromNow()}`
+                                    : "Bydrop Contact ✨"
                                 : "Group Conversation 👥"}
                         </Typo>
                         {!!(contactCustomStatus?.text || contactCustomStatus?.emoji) && (
@@ -324,6 +429,19 @@ const ContactProfileScreen = () => {
                                     <Typo size={11.5} fontWeight="600" color={colors.neutral700}>Video</Typo>
                                 </TouchableOpacity>
                             </>
+                        )}
+
+                        {!isDirectChat && (
+                            <TouchableOpacity
+                                style={styles.actionItem}
+                                onPress={openGroupQrModal}
+                                activeOpacity={0.75}
+                            >
+                                <View style={styles.actionCircle}>
+                                    <Icons.QrCode size={22} color={colors.primaryDark} weight="fill" />
+                                </View>
+                                <Typo size={11.5} fontWeight="600" color={colors.neutral700}>Group QR</Typo>
+                            </TouchableOpacity>
                         )}
 
                         <TouchableOpacity
@@ -498,10 +616,10 @@ const ContactProfileScreen = () => {
                             <Icons.Sparkle size={18} color={colors.primaryDark} weight="fill" />
                             <View style={{ flex: 1 }}>
                                 <Typo size={14.5} fontWeight="600" color={colors.neutral900}>
-                                    Available on Bubbly ✨
+                                    Available on Bydrop ✨
                                 </Typo>
                                 <Typo size={11.5} color={colors.neutral400} style={{ marginTop: 2 }}>
-                                    Joined Bubbly Flagship Edition
+                                    Joined Bydrop Flagship Edition
                                 </Typo>
                             </View>
                         </View>
@@ -530,6 +648,8 @@ const ContactProfileScreen = () => {
                                             {safetyNumber}
                                         </Typo>
                                     </View>
+                                ) : loadingSafety ? (
+                                    <ProfileCardSkeleton />
                                 ) : null}
                             </View>
                         </View>
@@ -558,6 +678,20 @@ const ContactProfileScreen = () => {
                             </Typo>
                             <Icons.CaretRight size={16} color={colors.neutral400} />
                         </TouchableOpacity>
+
+                        {!isDirectChat && (
+                            <TouchableOpacity
+                                style={styles.toolRow}
+                                onPress={openGroupQrModal}
+                                activeOpacity={0.7}
+                            >
+                                <Icons.QrCode size={18} color={colors.primaryDark} weight="bold" />
+                                <Typo size={14} fontWeight="600" color={colors.neutral800} style={{ flex: 1 }}>
+                                    Group QR Code
+                                </Typo>
+                                <Icons.CaretRight size={16} color={colors.neutral400} />
+                            </TouchableOpacity>
+                        )}
 
                         <TouchableOpacity
                             style={styles.toolRow}
@@ -589,6 +723,20 @@ const ContactProfileScreen = () => {
 
                     {/* ── Danger Zone ── */}
                     <View style={[styles.card, { marginBottom: verticalScale(40) }]}>
+                        <TouchableOpacity
+                            style={[styles.dangerRow, { marginBottom: spacingY._10 }]}
+                            onPress={() => {
+                                hapticTap("warning");
+                                setShowReportModal(true);
+                            }}
+                            activeOpacity={0.7}
+                        >
+                            <Icons.Flag size={18} color={colors.rose} weight="fill" />
+                            <Typo size={14} fontWeight="700" color={colors.rose}>
+                                {isDirectChat ? "Report User" : "Report Group"}
+                            </Typo>
+                        </TouchableOpacity>
+
                         <TouchableOpacity
                             style={styles.dangerRow}
                             onPress={() => {
@@ -628,6 +776,126 @@ const ContactProfileScreen = () => {
                 </ScrollView>
                 </View>
             </View>
+            <ReportContentModal
+                visible={showReportModal}
+                onClose={() => setShowReportModal(false)}
+                targetType={isDirectChat ? "user" : "group"}
+                targetUserId={isDirectChat ? userIdStr : undefined}
+                targetConversationId={conversationIdStr || undefined}
+                targetLabel={displayName}
+            />
+
+            {/* ── Group Invite QR Code Modal ── */}
+            <Modal
+                visible={showGroupQrModal}
+                animationType="fade"
+                transparent
+                onRequestClose={() => setShowGroupQrModal(false)}
+            >
+                <View style={styles.qrBackdrop}>
+                    <View style={styles.qrCard}>
+                        <View style={styles.qrHeader}>
+                            <Typo size={16} fontWeight="800" color={colors.neutral900} style={{ flex: 1 }} textProps={{ numberOfLines: 1 }}>
+                                {displayName} · Invite QR
+                            </Typo>
+                            <TouchableOpacity onPress={() => setShowGroupQrModal(false)} style={styles.qrCloseBtn}>
+                                <Icons.X size={18} color={colors.neutral600} weight="bold" />
+                            </TouchableOpacity>
+                        </View>
+
+                        {loadingGroupQr && !groupInviteCode ? (
+                            <View style={{ paddingVertical: verticalScale(40), alignItems: "center" }}>
+                                <ActivityIndicator size="large" color={colors.primary} />
+                            </View>
+                        ) : groupInviteCode ? (
+                            <>
+                                <BydropQrSvg
+                                    value={`bydrop://g/${groupInviteCode}`}
+                                    size={200}
+                                    isGroup={true}
+                                />
+                                <View style={styles.qrLinkPill}>
+                                    <Typo size={12} fontWeight="700" color={colors.neutral700} textProps={{ numberOfLines: 1 }}>
+                                        {`bydrop://g/${groupInviteCode}`}
+                                    </Typo>
+                                </View>
+
+                                <View style={styles.qrActionsRow}>
+                                    <TouchableOpacity
+                                        style={styles.qrActionBtn}
+                                        onPress={async () => {
+                                            const link = `bydrop://g/${groupInviteCode}`;
+                                            await Clipboard.setStringAsync(link);
+                                            hapticTap("celebration");
+                                            setCopiedGroupLink(true);
+                                            setTimeout(() => setCopiedGroupLink(false), 1800);
+                                        }}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.Copy size={16} color={colors.neutral900} weight="bold" />
+                                        <Typo size={12.5} fontWeight="700" color={colors.neutral900}>
+                                            {copiedGroupLink ? "Copied ✓" : "Copy Link"}
+                                        </Typo>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={[styles.qrActionBtn, { backgroundColor: colors.primary }]}
+                                        onPress={async () => {
+                                            hapticTap("medium");
+                                            const deep = `bydrop://g/${groupInviteCode}`;
+                                            await Share.share({
+                                                title: `Join ${displayName} on Bydrop`,
+                                                message: `Join our Bydrop group "${displayName}": ${deep}`,
+                                                url: deep,
+                                            }).catch(() => {});
+                                        }}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icons.ShareNetwork size={16} color={colors.black} weight="bold" />
+                                        <Typo size={12.5} fontWeight="800" color={colors.black}>
+                                            Share
+                                        </Typo>
+                                    </TouchableOpacity>
+                                </View>
+
+                                {isGroupAdmin && (
+                                    <TouchableOpacity
+                                        style={styles.qrRegenBtn}
+                                        onPress={() => {
+                                            hapticTap("warning");
+                                            BubblyAlert.alert(
+                                                "Reset Group Invite?",
+                                                "Previously shared QR codes and links will stop working immediately.",
+                                                [
+                                                    { text: "Cancel", style: "cancel" },
+                                                    {
+                                                        text: "Regenerate",
+                                                        style: "destructive",
+                                                        onPress: () => {
+                                                            setLoadingGroupQr(true);
+                                                            regenerateInvite({ conversationId: conversationIdStr });
+                                                        },
+                                                    },
+                                                ]
+                                            );
+                                        }}
+                                        activeOpacity={0.75}
+                                    >
+                                        <Icons.ArrowsClockwise size={15} color={colors.rose} weight="bold" />
+                                        <Typo size={12.5} fontWeight="700" color={colors.rose}>
+                                            Regenerate Invite
+                                        </Typo>
+                                    </TouchableOpacity>
+                                )}
+                            </>
+                        ) : (
+                            <Typo size={13} color={colors.neutral500} style={{ textAlign: "center", paddingVertical: 20 }}>
+                                Invite link unavailable offline.
+                            </Typo>
+                        )}
+                    </View>
+                </View>
+            </Modal>
         </ScreenWrapper>
     );
 };
@@ -761,5 +1029,65 @@ const styles = StyleSheet.create({
         alignItems: "center",
         gap: spacingX._12,
         paddingVertical: spacingY._5,
+    },
+    qrBackdrop: {
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.6)",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: spacingX._20,
+    },
+    qrCard: {
+        width: "100%",
+        maxWidth: scale(340),
+        backgroundColor: colors.white,
+        borderRadius: radius._24,
+        padding: spacingX._20,
+        alignItems: "center",
+        gap: spacingY._12,
+    },
+    qrHeader: {
+        width: "100%",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: scale(8),
+    },
+    qrCloseBtn: {
+        width: scale(32),
+        height: scale(32),
+        borderRadius: radius.full,
+        backgroundColor: colors.neutral100,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    qrLinkPill: {
+        backgroundColor: colors.neutral100,
+        paddingHorizontal: scale(12),
+        paddingVertical: verticalScale(6),
+        borderRadius: radius.full,
+        borderWidth: 1,
+        borderColor: colors.neutral200,
+        maxWidth: "100%",
+    },
+    qrActionsRow: {
+        flexDirection: "row",
+        gap: scale(10),
+        width: "100%",
+    },
+    qrActionBtn: {
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: scale(6),
+        backgroundColor: colors.neutral100,
+        borderRadius: radius.full,
+        paddingVertical: verticalScale(10),
+    },
+    qrRegenBtn: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: scale(6),
+        paddingVertical: verticalScale(6),
     },
 });

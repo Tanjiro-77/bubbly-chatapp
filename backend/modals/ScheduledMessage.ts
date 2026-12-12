@@ -30,6 +30,18 @@ const scheduledMessageSchema = new mongoose.Schema({
     },
     sentMessageId: { type: mongoose.Schema.Types.ObjectId, ref: "Message" },
     error: String,
+    // ── E2EE Fields ──
+    isEncrypted: {
+        type: Boolean,
+        default: false,
+    },
+    e2ee: {
+        v: { type: Number },
+        alg: { type: String },
+        iv: { type: String },
+        ciphertext: { type: String },
+        keyVersion: { type: Number },
+    },
 }, { timestamps: true });
 
 scheduledMessageSchema.index({ status: 1, sendAt: 1 });

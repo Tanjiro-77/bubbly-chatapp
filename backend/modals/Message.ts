@@ -17,7 +17,7 @@ const messageSchema = new mongoose.Schema({
     attachement: String,
     type: {
         type: String,
-        enum: ["text", "image", "video", "voice", "file", "location", "system", "call", "announcement", "poll", "checklist"],
+        enum: ["text", "image", "video", "voice", "file", "location", "system", "call", "announcement", "poll", "checklist", "gif"],
         default: "text",
         index: true,
     },
@@ -155,6 +155,12 @@ const messageSchema = new mongoose.Schema({
                 completedBy: { type: String, default: "" },
             },
         ],
+    },
+    cardState: {
+        checklistCompleted: { type: Map, of: Boolean, default: undefined },
+        splitPaid: { type: Map, of: Boolean, default: undefined },
+        eventRsvp: { type: Map, of: String, default: undefined },
+        wyrVotes: { type: Map, of: String, default: undefined },
     },
 }, {
     timestamps: true,

@@ -78,13 +78,15 @@ export function formatMessageNotificationBody(message: {
     voiceDuration?: number;
     isViewOnce?: boolean;
     isEncrypted?: boolean;
+    e2ee?: { ciphertext?: string | null } | null;
 }): string {
-    if (message.isEncrypted) {
+    if (message.isEncrypted || message.e2ee?.ciphertext) {
         if (message.isViewOnce) return "🔒 Encrypted view-once media";
         if (message.type === "image") return "🔒 Encrypted photo";
         if (message.type === "video") return "🔒 Encrypted video";
         if (message.type === "voice") return "🔒 Encrypted voice message";
         if (message.type === "file") return "🔒 Encrypted file";
+        if (message.type === "gif") return "🔒 Encrypted GIF";
         return "🔒 New encrypted message";
     }
     if (message.isViewOnce) {
@@ -125,6 +127,8 @@ export function formatMessageNotificationBody(message: {
             return trimmedContent ? `✅ Checklist: ${trimmedContent}` : "✅ Checklist";
         case "announcement":
             return trimmedContent ? `📢 ${trimmedContent}` : "📢 Announcement";
+        case "gif":
+            return trimmedContent ? `🎞️ ${trimmedContent}` : "🎞️ GIF";
         default:
             if (!trimmedContent) return "New message";
             return trimmedContent.length > 180
@@ -221,6 +225,8 @@ export async function sendMessagePushNotifications(params: {
         voiceDuration?: number;
         isViewOnce?: boolean;
         isSilent?: boolean;
+        isEncrypted?: boolean;
+        e2ee?: { ciphertext?: string | null } | null;
     };
 }): Promise<void> {
     const { conversation, sender, message } = params;
@@ -346,8 +352,8 @@ export async function sendCallPushNotification(params: {
     const notifications: ExpoPushMessage[] = tokens.map((token) => ({
         to: token,
         title: isVideo ? "Incoming Video Call" : "Incoming Voice Call",
-        subtitle: isVideo ? "Video Call · Bubbly" : "Voice Call · Bubbly",
-        body: `${callerName} is calling you on Bubbly`,
+        subtitle: isVideo ? "Video Call · Bydrop" : "Voice Call · Bydrop",
+        body: `${callerName} is calling you on Bydrop`,
         sound: ringtoneMeta.sound,
         priority: "high",
         interruptionLevel: "time-sensitive",

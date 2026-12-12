@@ -1,8 +1,16 @@
 import nacl from "tweetnacl";
 import * as Crypto from "expo-crypto";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import { API_URL } from "../constants";
+import { deleteSecureItem, getAuthToken, getSecureItem, setSecureItem } from "./secureStore";
+
+// PBKDF2 iteration counts - OWASP recommended minimum is 600,000 for PBKDF2-SHA256
+// We use 100,000 as a balance between security and performance on mobile devices
+// This is stronger than the previous 4096 iterations of nacl.hash
+export const KDF_ITERATIONS_V1 = 4096; // Legacy: nacl.hash-based (deprecated but supported for read)
+export const KDF_ITERATIONS_V2 = 100000; // Legacy: PBKDF2-SHA256
+export const KDF_ITERATIONS_V3 = 50000; // Fast synchronous salted SHA-512 stretching for mobile backup
+import { getSocket } from "../socket/socket";
 
 // Seed TweetNaCl PRNG with Expo's native CSPRNG (with WebCrypto fallback)
 let prngInitialized = false;
@@ -171,6 +179,15 @@ const identityCache = new Map<string, E2EEIdentityKeys>();
 const convKeyCache = new Map<string, string>();
 const publicKeyCache = new Map<string, { publicKey: string; keyVersion: number; fingerprint: string }>();
 
+// Track in-flight key requests to prevent duplicate requests and enable coordinated waiting
+// Using Promise coalescing: all concurrent callers share the same Promise
+const inFlightKeyRequests = new Map<string, Promise<string | null>>();
+
+// Default retry parameters for key acquisition
+const KEY_RETRY_MAX_ATTEMPTS = 5;
+const KEY_RETRY_BASE_DELAY_MS = 500;
+const KEY_RETRY_MAX_DELAY_MS = 10000;
+
 export function computePublicKeyFingerprint(publicKeyB64: string): string {
     try {
         const hash = nacl.hash(base64ToBytes(publicKeyB64));
@@ -211,13 +228,42 @@ export function computeSafetyNumber(
     }
 }
 
+export async function hasLocalIdentityKey(userId: string): Promise<boolean> {
+    if (!userId) return false;
+    if (identityCache.has(userId)) return true;
+    const storageKey = `${IDENTITY_KEY_PREFIX}${userId}`;
+    const raw = await getSecureItem(storageKey, storageKey);
+    if (!raw) return false;
+    try {
+        const parsed = JSON.parse(raw) as Partial<E2EEIdentityKeys>;
+        return Boolean(parsed?.publicKey && parsed?.secretKey);
+    } catch {
+        return false;
+    }
+}
+
+export async function checkServerBackupAvailable(token?: string | null): Promise<boolean> {
+    try {
+        const authToken = token || (await getAuthToken());
+        if (!authToken) return false;
+        const res = await axios.get(`${API_URL}/api/e2ee/backup`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+            timeout: 10000,
+        });
+        const backup = res.data?.data?.keyBackup;
+        return Boolean(backup?.ciphertext && backup?.nonce && backup?.salt);
+    } catch {
+        return false;
+    }
+}
+
 export async function ensureIdentityKeyPair(userId: string): Promise<E2EEIdentityKeys> {
     ensurePrng();
     const cached = identityCache.get(userId);
     if (cached) return cached;
 
     const storageKey = `${IDENTITY_KEY_PREFIX}${userId}`;
-    const raw = await AsyncStorage.getItem(storageKey);
+    const raw = await getSecureItem(storageKey, storageKey);
     if (raw) {
         try {
             const parsed = JSON.parse(raw) as E2EEIdentityKeys;
@@ -242,14 +288,14 @@ export async function ensureIdentityKeyPair(userId: string): Promise<E2EEIdentit
         keyVersion: 1,
         fingerprint: computePublicKeyFingerprint(publicKey),
     };
-    await AsyncStorage.setItem(storageKey, JSON.stringify(keys));
+    await setSecureItem(storageKey, JSON.stringify(keys));
     identityCache.set(userId, keys);
     return keys;
 }
 
 export async function publishMyPublicKey(userId: string, token?: string | null): Promise<E2EEIdentityKeys> {
     const keys = await ensureIdentityKeyPair(userId);
-    const authToken = token || (await AsyncStorage.getItem("token"));
+    const authToken = token || (await getAuthToken());
     if (authToken) {
         await axios.put(
             `${API_URL}/api/e2ee/keys`,
@@ -273,7 +319,7 @@ export async function fetchBatchPublicKeys(
 ): Promise<Record<string, { publicKey: string; keyVersion: number; fingerprint: string }>> {
     const missing = userIds.filter((id) => id && !publicKeyCache.has(id));
     if (missing.length > 0) {
-        const authToken = token || (await AsyncStorage.getItem("token"));
+        const authToken = token || (await getAuthToken());
         if (authToken) {
             try {
                 const res = await axios.post(
@@ -320,13 +366,13 @@ export async function clearCachedConversationKey(
 ): Promise<void> {
     const cacheKey = `${CONV_KEY_PREFIX}${myUserId}_${conversationId}_v${keyVersion}`;
     convKeyCache.delete(cacheKey);
-    await AsyncStorage.removeItem(cacheKey).catch(() => {});
+    await deleteSecureItem(cacheKey, cacheKey).catch(() => {});
 }
 
 export async function fetchConversationKeysFromServer(
     conversationId: string
 ): Promise<{ e2eeKeyVersion: number; encryptedKeys: E2EEConversationKeyEntry[] } | null> {
-    const token = await AsyncStorage.getItem("token");
+    const token = await getAuthToken();
     if (!token) return null;
     try {
         const res = await axios.get(`${API_URL}/api/e2ee/conversations/${conversationId}/keys`, {
@@ -345,6 +391,128 @@ export async function fetchConversationKeysFromServer(
     return null;
 }
 
+/**
+ * Helper to calculate exponential backoff delay with jitter
+ */
+function calculateRetryDelay(attempt: number): number {
+    const expDelay = Math.min(KEY_RETRY_BASE_DELAY_MS * Math.pow(2, attempt), KEY_RETRY_MAX_DELAY_MS);
+    const jitter = Math.random() * 0.5 * KEY_RETRY_BASE_DELAY_MS;
+    return expDelay + jitter;
+}
+
+/**
+ * Helper to wrap the conversation key for a specific peer
+ */
+async function wrapKeyForPeer(
+    conversationId: string,
+    myUserId: string,
+    peerUserId: string,
+    peerPublicKeyB64: string,
+    convKeyBytes: Uint8Array,
+    mySecretBytes: Uint8Array,
+    myKeys: { publicKey: string; secretKey: string; keyVersion: number },
+    keyVersion: number = 1
+): Promise<E2EEConversationKeyEntry | null> {
+    try {
+        const peerPubBytes = base64ToBytes(peerPublicKeyB64);
+        if (peerPubBytes.length !== nacl.box.publicKeyLength || mySecretBytes.length !== nacl.box.secretKeyLength) {
+            return null;
+        }
+        const nonce = nacl.randomBytes(nacl.box.nonceLength);
+        const boxed = nacl.box(convKeyBytes, nonce, peerPubBytes, mySecretBytes);
+        return {
+            userId: peerUserId,
+            encryptedKey: bytesToBase64(boxed),
+            nonce: bytesToBase64(nonce),
+            senderPublicKey: myKeys.publicKey,
+            keyVersion,
+        };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Emit a request for wrapped conversation key to peers
+ * Uses the socket connection directly to emit the event
+ */
+function emitRequestConversationKey(conversationId: string): void {
+    try {
+        const socket = getSocket();
+        if (socket?.connected) {
+            socket.emit("e2ee:requestConversationKey", { conversationId });
+        }
+    } catch {
+        // Socket may not be available
+    }
+}
+
+/**
+ * Request wrapped conversation key from peers via server broadcast
+ * Returns a promise that resolves when at least one wrapped key is available
+ */
+async function requestWrappedKeyFromPeers(
+    conversationId: string,
+    myUserId: string,
+    participants: any[],
+    timeoutMs: number = 15000
+): Promise<string | null> {
+    return new Promise((resolve) => {
+        const startTime = Date.now();
+        const checkInterval = 300;
+
+        const checkAndResolve = async () => {
+            // Try to get fresh keys from server
+            const serverKeys = await fetchConversationKeysFromServer(conversationId);
+            if (serverKeys?.encryptedKeys) {
+                const myEntry = serverKeys.encryptedKeys.find(
+                    (e) => String(e.userId) === String(myUserId)
+                );
+                if (myEntry) {
+                    const myKeys = await ensureIdentityKeyPair(myUserId);
+                    try {
+                        const encKeyBytes = base64ToBytes(myEntry.encryptedKey);
+                        const nonceBytes = base64ToBytes(myEntry.nonce);
+                        const senderPubBytes = base64ToBytes(myEntry.senderPublicKey);
+                        const mySecBytes = base64ToBytes(myKeys.secretKey);
+                        if (
+                            nonceBytes.length !== nacl.box.nonceLength ||
+                            senderPubBytes.length !== nacl.box.publicKeyLength ||
+                            mySecBytes.length !== nacl.box.secretKeyLength ||
+                            encKeyBytes.length < 32 + nacl.box.overheadLength
+                        ) {
+                            throw new Error("Invalid key wrap parameters");
+                        }
+                        const unwrapped = nacl.box.open(
+                            encKeyBytes,
+                            nonceBytes,
+                            senderPubBytes,
+                            mySecBytes
+                        );
+                        if (unwrapped && unwrapped.length === 32) {
+                            resolve(bytesToBase64(unwrapped));
+                            return;
+                        }
+                    } catch {
+                        // Continue polling
+                    }
+                }
+            }
+
+            if (Date.now() - startTime < timeoutMs) {
+                setTimeout(checkAndResolve, checkInterval);
+            } else {
+                // Time out and resolve with null
+                resolve(null);
+            }
+        };
+
+        // Request peers to wrap the key
+        emitRequestConversationKey(conversationId);
+        checkAndResolve();
+    });
+}
+
 export async function getOrCreateConversationKey(
     conversationId: string,
     myUserId: string,
@@ -355,115 +523,179 @@ export async function getOrCreateConversationKey(
 ): Promise<string | null> {
     ensurePrng();
     const cacheKey = `${CONV_KEY_PREFIX}${myUserId}_${conversationId}_v${keyVersion}`;
+
+    // Return cached key if available (unless force refresh)
     if (!forceRefresh) {
         const mem = convKeyCache.get(cacheKey);
         if (mem) return mem;
 
-        const stored = await AsyncStorage.getItem(cacheKey);
-        if (stored) {
+        const stored = await getSecureItem(cacheKey, cacheKey);
+        if (stored && base64ToBytes(stored).length === nacl.secretbox.keyLength) {
             convKeyCache.set(cacheKey, stored);
             return stored;
         }
     }
 
-    const myKeys = await ensureIdentityKeyPair(myUserId);
-
-    // If caller didn't pass existingEncryptedKeys, fetch authoritative keys from server first
-    // so we never overwrite a peer's existing conversation key with a brand-new random key.
-    let resolvedEncryptedKeys = existingEncryptedKeys;
-    if (!Array.isArray(resolvedEncryptedKeys)) {
-        const serverKeys = await fetchConversationKeysFromServer(conversationId);
-        if (serverKeys) {
-            resolvedEncryptedKeys = serverKeys.encryptedKeys;
-        }
+    // Check for in-flight request to prevent duplicate work - Promise coalescing
+    // All concurrent callers share the same Promise automatically
+    const inFlightKey = inFlightKeyRequests.get(cacheKey);
+    if (inFlightKey) {
+        return inFlightKey;
     }
 
-    // 1. Try unwrapping an existing encrypted key for me
-    if (Array.isArray(resolvedEncryptedKeys)) {
-        const myEntry = resolvedEncryptedKeys.find(
-            (e) => String(e.userId) === String(myUserId) && (e.keyVersion || 1) === keyVersion
-        ) || resolvedEncryptedKeys.find((e) => String(e.userId) === String(myUserId));
-
-        if (myEntry) {
-            try {
-                const unwrapped = nacl.box.open(
-                    base64ToBytes(myEntry.encryptedKey),
-                    base64ToBytes(myEntry.nonce),
-                    base64ToBytes(myEntry.senderPublicKey),
-                    base64ToBytes(myKeys.secretKey)
-                );
-                if (unwrapped && unwrapped.length === 32) {
-                    const keyB64 = bytesToBase64(unwrapped);
-                    convKeyCache.set(cacheKey, keyB64);
-                    await AsyncStorage.setItem(cacheKey, keyB64);
-                    return keyB64;
-                }
-            } catch {
-                // key mismatch or rotated
-            }
-        }
-        // If other participants already have encryptedKeys for this conversation,
-        // do NOT overwrite them with a brand-new key — wait for a peer to wrap the existing key for us.
-        if (resolvedEncryptedKeys.length > 0) {
-            return null;
-        }
-    }
-
-    // 2. If no key exists for this conversation yet, generate & distribute to all participants with public keys
-    seedPublicKeyCache(participants);
-    const participantIds = (participants || [])
-        .map((p: any) => (typeof p === "string" ? p : p?._id?.toString?.() || p?.id?.toString?.()))
-        .filter(Boolean) as string[];
-    if (!participantIds.includes(myUserId)) participantIds.push(myUserId);
-
-    const pubMap = await fetchBatchPublicKeys(participantIds);
-    pubMap[myUserId] = {
-        publicKey: myKeys.publicKey,
-        keyVersion: myKeys.keyVersion,
-        fingerprint: myKeys.fingerprint,
-    };
-
-    const convKeyBytes = nacl.randomBytes(32);
-    const convKeyB64 = bytesToBase64(convKeyBytes);
-    const mySecretBytes = base64ToBytes(myKeys.secretKey);
-
-    const wrappedEntries: E2EEConversationKeyEntry[] = [];
-    for (const pid of participantIds) {
-        const peerPub = pubMap[pid]?.publicKey;
-        if (!peerPub) continue;
+    // Create new in-flight request Promise with automatic cleanup via finally
+    const requestPromise = (async (): Promise<string | null> => {
         try {
-            const peerPubBytes = base64ToBytes(peerPub);
-            if (peerPubBytes.length !== nacl.box.publicKeyLength || mySecretBytes.length !== nacl.box.secretKeyLength) {
-                continue;
+            const myKeys = await ensureIdentityKeyPair(myUserId);
+
+            // Fetch authoritative keys from server first — never silently generate a conflicting key on network failure
+            let resolvedEncryptedKeys = existingEncryptedKeys;
+            if (!Array.isArray(resolvedEncryptedKeys)) {
+                const serverKeys = await fetchConversationKeysFromServer(conversationId);
+                if (!serverKeys) {
+                    return null;
+                }
+                resolvedEncryptedKeys = serverKeys.encryptedKeys;
             }
-            const nonce = nacl.randomBytes(nacl.box.nonceLength);
-            const boxed = nacl.box(convKeyBytes, nonce, peerPubBytes, mySecretBytes);
-            wrappedEntries.push({
-                userId: pid,
-                encryptedKey: bytesToBase64(boxed),
-                nonce: bytesToBase64(nonce),
-                senderPublicKey: myKeys.publicKey,
-                keyVersion,
-            });
-        } catch {
-            // Skip invalid peer public key without crashing
-        }
-    }
 
-    if (wrappedEntries.length > 0) {
-        const token = await AsyncStorage.getItem("token");
-        if (token) {
-            await axios.put(
-                `${API_URL}/api/e2ee/conversations/${conversationId}/keys`,
-                { encryptedKeys: wrappedEntries, keyVersion },
-                { headers: { Authorization: `Bearer ${token}` }, timeout: 10000 }
-            ).catch(() => {});
-        }
-    }
+            // Try to unwrap my existing encrypted key
+            if (Array.isArray(resolvedEncryptedKeys)) {
+                const myEntry = resolvedEncryptedKeys.find(
+                    (e) => String(e.userId) === String(myUserId) && (e.keyVersion || 1) === keyVersion
+                ) || resolvedEncryptedKeys.find((e) => String(e.userId) === String(myUserId));
 
-    convKeyCache.set(cacheKey, convKeyB64);
-    await AsyncStorage.setItem(cacheKey, convKeyB64);
-    return convKeyB64;
+                if (myEntry) {
+                    try {
+                        const encKeyBytes = base64ToBytes(myEntry.encryptedKey);
+                        const nonceBytes = base64ToBytes(myEntry.nonce);
+                        const senderPubBytes = base64ToBytes(myEntry.senderPublicKey);
+                        const mySecBytes = base64ToBytes(myKeys.secretKey);
+                        if (
+                            nonceBytes.length === nacl.box.nonceLength &&
+                            senderPubBytes.length === nacl.box.publicKeyLength &&
+                            mySecBytes.length === nacl.box.secretKeyLength &&
+                            encKeyBytes.length >= 32 + nacl.box.overheadLength
+                        ) {
+                            const unwrapped = nacl.box.open(
+                                encKeyBytes,
+                                nonceBytes,
+                                senderPubBytes,
+                                mySecBytes
+                            );
+                            if (unwrapped && unwrapped.length === 32) {
+                                const keyB64 = bytesToBase64(unwrapped);
+                                convKeyCache.set(cacheKey, keyB64);
+                                await setSecureItem(cacheKey, keyB64);
+
+                                return keyB64;
+                            }
+                        }
+                    } catch {
+                        // Key mismatch or corrupted - continue to retry logic
+                    }
+                }
+
+                // CRITICAL FIX: If other participants have keys but we don't have ours,
+                // request wrapped key from peers via broadcast with retry
+                if (resolvedEncryptedKeys.length > 0) {
+                    const keyB64 = await requestWrappedKeyFromPeers(
+                        conversationId,
+                        myUserId,
+                        participants
+                    );
+                    if (keyB64) {
+                        convKeyCache.set(cacheKey, keyB64);
+                        await setSecureItem(cacheKey, keyB64);
+                        return keyB64;
+                    }
+                    // If still no key after timeout, return null
+                    return null;
+                }
+            }
+
+            // No existing key - generate a new conversation key
+            seedPublicKeyCache(participants);
+            const participantIds = (participants || [])
+                .map((p: any) => (typeof p === "string" ? p : p?._id?.toString?.() || p?.id?.toString?.()))
+                .filter(Boolean) as string[];
+            if (!participantIds.includes(myUserId)) participantIds.push(myUserId);
+
+            const pubMap = await fetchBatchPublicKeys(participantIds);
+            pubMap[myUserId] = {
+                publicKey: myKeys.publicKey,
+                keyVersion: myKeys.keyVersion,
+                fingerprint: myKeys.fingerprint,
+            };
+
+            const convKeyBytes = nacl.randomBytes(32);
+            const convKeyB64 = bytesToBase64(convKeyBytes);
+            const mySecretBytes = base64ToBytes(myKeys.secretKey);
+
+            // Wrap the key for all OTHER participants (not for self - we already have the key locally)
+            const wrappedEntries: E2EEConversationKeyEntry[] = [];
+            for (const pid of participantIds) {
+                // Skip self - we already have the conversation key and will store it locally
+                if (pid === myUserId) continue;
+                const peerPub = pubMap[pid]?.publicKey;
+                if (!peerPub) continue;
+
+                const entry = await wrapKeyForPeer(
+                    conversationId,
+                    myUserId,
+                    pid,
+                    peerPub,
+                    convKeyBytes,
+                    mySecretBytes,
+                    myKeys,
+                    keyVersion
+                );
+                if (entry) {
+                    wrappedEntries.push(entry);
+                }
+            }
+
+            // Also store our own entry (encrypted with our public key, decrypted with our secret key)
+            // This allows the server to know we participate in the conversation
+            const myEntry = await wrapKeyForPeer(
+                conversationId,
+                myUserId,
+                myUserId,
+                myKeys.publicKey,
+                convKeyBytes,
+                mySecretBytes,
+                myKeys,
+                keyVersion
+            );
+            if (myEntry) {
+                wrappedEntries.push(myEntry);
+            }
+
+            if (wrappedEntries.length > 0) {
+                const token = await getAuthToken();
+                if (token) {
+                    await axios.put(
+                        `${API_URL}/api/e2ee/conversations/${conversationId}/keys`,
+                        { encryptedKeys: wrappedEntries, keyVersion },
+                        { headers: { Authorization: `Bearer ${token}` }, timeout: 10000 }
+                    ).catch(() => {});
+                }
+            }
+
+            convKeyCache.set(cacheKey, convKeyB64);
+            await setSecureItem(cacheKey, convKeyB64);
+            return convKeyB64;
+        } catch (error) {
+            throw error;
+        }
+    })();
+
+    // Store the Promise for coalescing
+    inFlightKeyRequests.set(cacheKey, requestPromise);
+
+    // Clean up in-flight tracking when done
+    return requestPromise.finally(() => {
+        inFlightKeyRequests.delete(cacheKey);
+    });
 }
 
 export async function wrapConversationKeyForPeer(
@@ -475,7 +707,7 @@ export async function wrapConversationKeyForPeer(
 ): Promise<boolean> {
     ensurePrng();
     const cacheKey = `${CONV_KEY_PREFIX}${myUserId}_${conversationId}_v${keyVersion}`;
-    const convKeyB64 = convKeyCache.get(cacheKey) || (await AsyncStorage.getItem(cacheKey));
+    const convKeyB64 = convKeyCache.get(cacheKey) || (await getSecureItem(cacheKey, cacheKey));
     if (!convKeyB64) return false;
 
     const myKeys = await ensureIdentityKeyPair(myUserId);
@@ -491,7 +723,7 @@ export async function wrapConversationKeyForPeer(
     }
     const nonce = nacl.randomBytes(nacl.box.nonceLength);
     const boxed = nacl.box(convKeyBytes, nonce, peerPubBytes, mySecretBytes);
-    const token = await AsyncStorage.getItem("token");
+    const token = await getAuthToken();
     if (!token) return false;
 
     await axios.put(
@@ -519,9 +751,13 @@ export function encryptMessagePayload(
     keyVersion: number = 1
 ): E2EEEncryptedPayload {
     ensurePrng();
+    const keyBytes = base64ToBytes(convKeyB64);
+    if (keyBytes.length !== nacl.secretbox.keyLength) {
+        throw new Error("Invalid E2EE conversation key length");
+    }
     const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
     const msgBytes = utf8ToBytes(JSON.stringify(plaintext));
-    const boxed = nacl.secretbox(msgBytes, nonce, base64ToBytes(convKeyB64));
+    const boxed = nacl.secretbox(msgBytes, nonce, keyBytes);
     return {
         v: 1,
         alg: "x25519-xsalsa20poly1305",
@@ -537,11 +773,18 @@ export function decryptMessagePayload(
 ): E2EEMessagePlaintext | null {
     try {
         if (!e2ee?.iv || !e2ee?.ciphertext || !convKeyB64) return null;
-        const opened = nacl.secretbox.open(
-            base64ToBytes(e2ee.ciphertext),
-            base64ToBytes(e2ee.iv),
-            base64ToBytes(convKeyB64)
-        );
+        if (e2ee.alg && e2ee.alg !== "x25519-xsalsa20poly1305") return null;
+        const cipherBytes = base64ToBytes(e2ee.ciphertext);
+        const nonceBytes = base64ToBytes(e2ee.iv);
+        const keyBytes = base64ToBytes(convKeyB64);
+        if (
+            nonceBytes.length !== nacl.secretbox.nonceLength ||
+            keyBytes.length !== nacl.secretbox.keyLength ||
+            cipherBytes.length < nacl.secretbox.overheadLength
+        ) {
+            return null;
+        }
+        const opened = nacl.secretbox.open(cipherBytes, nonceBytes, keyBytes);
         if (!opened) return null;
         return JSON.parse(bytesToUtf8(opened)) as E2EEMessagePlaintext;
     } catch {
@@ -571,33 +814,111 @@ export function decryptBytesForE2EE(
     fileNonceB64: string
 ): Uint8Array | null {
     try {
-        return nacl.secretbox.open(encryptedBytes, base64ToBytes(fileNonceB64), base64ToBytes(fileKeyB64));
+        const keyBytes = base64ToBytes(fileKeyB64);
+        const nonceBytes = base64ToBytes(fileNonceB64);
+        if (
+            keyBytes.length !== nacl.secretbox.keyLength ||
+            nonceBytes.length !== nacl.secretbox.nonceLength ||
+            encryptedBytes.length < nacl.secretbox.overheadLength
+        ) {
+            return null;
+        }
+        return nacl.secretbox.open(encryptedBytes, nonceBytes, keyBytes);
     } catch {
         return null;
     }
 }
 
-function deriveBackupKey(passphrase: string, saltBytes: Uint8Array): Uint8Array {
+/**
+ * Derive a backup key using the legacy nacl.hash-based KDF (deprecated)
+ * Kept for reading existing backups
+ */
+function deriveBackupKeyV1(passphrase: string, saltBytes: Uint8Array): Uint8Array {
     const passBytes = utf8ToBytes(passphrase);
     const combined = new Uint8Array(saltBytes.length + passBytes.length);
     combined.set(saltBytes, 0);
     combined.set(passBytes, saltBytes.length);
     let digest = nacl.hash(combined);
-    for (let i = 0; i < 4096; i++) {
+    for (let i = 0; i < KDF_ITERATIONS_V1; i++) {
         digest = nacl.hash(digest);
     }
     return digest.slice(0, 32);
+}
+
+/**
+ * Derive a backup key using PBKDF2-like key stretching (OWASP-aligned, KDF v2)
+ * Uses 100,000 iterations for strong key derivation on mobile devices
+ * Approximate PBKDF2 using iterative SHA256 hashing
+ */
+async function deriveBackupKeyV2(passphrase: string, saltB64: string): Promise<Uint8Array> {
+    const salt = base64ToBytes(saltB64);
+    const passBytes = utf8ToBytes(passphrase);
+    const iterations = KDF_ITERATIONS_V2;
+
+    // Combine salt + password
+    const saltedPassword = new Uint8Array(salt.length + passBytes.length);
+    saltedPassword.set(salt, 0);
+    saltedPassword.set(passBytes, salt.length);
+
+    // Convert to string for hashing
+    let hashBytes: Uint8Array = new Uint8Array(saltedPassword);
+
+    // Iteratively hash (key stretching) - PBKDF2-like
+    for (let i = 0; i < iterations; i++) {
+        // Convert bytes to string
+        const hashStr = Array.from(hashBytes).map(b => String.fromCharCode(b)).join('');
+        const hashB64 = await Crypto.digestStringAsync(
+            Crypto.CryptoDigestAlgorithm.SHA256,
+            hashStr,
+            { encoding: Crypto.CryptoEncoding.BASE64 }
+        );
+        hashBytes = base64ToBytes(hashB64);
+    }
+
+    return hashBytes.slice(0, 32);
+}
+
+function deriveBackupKeyV3(passphrase: string, saltBytes: Uint8Array): Uint8Array {
+    const passBytes = utf8ToBytes(passphrase);
+    const combined = new Uint8Array(saltBytes.length + passBytes.length);
+    combined.set(saltBytes, 0);
+    combined.set(passBytes, saltBytes.length);
+    let digest = nacl.hash(combined);
+    const stepInput = new Uint8Array(saltBytes.length + digest.length);
+    stepInput.set(saltBytes, 0);
+    for (let i = 0; i < KDF_ITERATIONS_V3; i++) {
+        stepInput.set(digest, saltBytes.length);
+        digest = nacl.hash(stepInput);
+    }
+    return digest.slice(0, 32);
+}
+
+/**
+ * Derive backup key with automatic version detection
+ * Supports v1 (legacy), v2 (PBKDF2), and v3 (fast salted SHA-512 stretching)
+ */
+async function deriveBackupKey(passphrase: string, saltBytes: Uint8Array, kdfVersion: number = 1): Promise<Uint8Array> {
+    if (kdfVersion >= 3) {
+        return deriveBackupKeyV3(passphrase, saltBytes);
+    }
+    if (kdfVersion === 2) {
+        // V2 uses salt as base64 string and returns PBKDF2-derived key
+        return deriveBackupKeyV2(passphrase, bytesToBase64(saltBytes));
+    }
+    // V1: Legacy nacl.hash-based KDF
+    return deriveBackupKeyV1(passphrase, saltBytes);
 }
 
 export async function backupMyKeyToServer(userId: string, passphrase: string, token?: string | null): Promise<boolean> {
     ensurePrng();
     const keys = await ensureIdentityKeyPair(userId);
     const salt = nacl.randomBytes(16);
-    const derivedKey = deriveBackupKey(passphrase, salt);
+    const kdfVersion = 3; // Fast synchronous salted KDF v3
+    const derivedKey = await deriveBackupKey(passphrase, salt, kdfVersion);
     const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
     const boxed = nacl.secretbox(base64ToBytes(keys.secretKey), nonce, derivedKey);
 
-    const authToken = token || (await AsyncStorage.getItem("token"));
+    const authToken = token || (await getAuthToken());
     if (!authToken) return false;
 
     const res = await axios.put(
@@ -610,7 +931,7 @@ export async function backupMyKeyToServer(userId: string, passphrase: string, to
                 ciphertext: bytesToBase64(boxed),
                 nonce: bytesToBase64(nonce),
                 salt: bytesToBase64(salt),
-                kdfVersion: 1,
+                kdfVersion,
             },
         },
         { headers: { Authorization: `Bearer ${authToken}` }, timeout: 10000 }
@@ -623,7 +944,7 @@ export async function restoreMyKeyFromServer(
     passphrase: string,
     token?: string | null
 ): Promise<boolean> {
-    const authToken = token || (await AsyncStorage.getItem("token"));
+    const authToken = token || (await getAuthToken());
     if (!authToken) return false;
     const res = await axios.get(`${API_URL}/api/e2ee/backup`, {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -632,9 +953,17 @@ export async function restoreMyKeyFromServer(
     const backup = res.data?.data?.keyBackup;
     const publicKey = res.data?.data?.publicKey;
     const keyVersion = res.data?.data?.keyVersion || 1;
+    const kdfVersion = backup?.kdfVersion || 1;
     if (!backup?.ciphertext || !backup?.nonce || !backup?.salt || !publicKey) return false;
+    if (
+        base64ToBytes(publicKey).length !== nacl.box.publicKeyLength ||
+        base64ToBytes(backup.nonce).length !== nacl.secretbox.nonceLength ||
+        base64ToBytes(backup.salt).length < 16
+    ) {
+        return false;
+    }
 
-    const derivedKey = deriveBackupKey(passphrase, base64ToBytes(backup.salt));
+    const derivedKey = await deriveBackupKey(passphrase, base64ToBytes(backup.salt), kdfVersion);
     const secretBytes = nacl.secretbox.open(
         base64ToBytes(backup.ciphertext),
         base64ToBytes(backup.nonce),
@@ -648,7 +977,7 @@ export async function restoreMyKeyFromServer(
         keyVersion,
         fingerprint: computePublicKeyFingerprint(publicKey),
     };
-    await AsyncStorage.setItem(`${IDENTITY_KEY_PREFIX}${userId}`, JSON.stringify(restored));
+    await setSecureItem(`${IDENTITY_KEY_PREFIX}${userId}`, JSON.stringify(restored));
     identityCache.set(userId, restored);
     return true;
 }

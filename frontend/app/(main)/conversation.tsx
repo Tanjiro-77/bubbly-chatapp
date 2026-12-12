@@ -24,6 +24,7 @@ import * as ImagePicker from "expo-image-picker"
 import * as DocumentPicker from "expo-document-picker"
 import { Image } from "expo-image"
 import Loading from "../../components/Loading"
+import { ChatMessagesSkeleton } from "../../components/SkeletonLoader"
 import {
     uploadFileToCloudinary,
     uploadAudioToCloudinary,
@@ -33,6 +34,7 @@ import {
     getFileIcon,
     formatFileSize,
 } from "../../services/imageService"
+import { recordNetworkUsage } from "../../utils/storageMetrics"
 import {
     getMessages, newMessage, emitTyping, emitStopTyping,
     onTyping, onStopTyping, reactToMessage, markAsRead,
@@ -45,9 +47,11 @@ import {
     toggleStarMessage, onMessageStarred,
     forwardMessage, toggleMuteConversation,
     setGroupAdmin, removeGroupMember, leaveGroup, getConversations, onGroupUpdated, onRemovedFromGroup,
+    getBlockedUsers,
     setDisappearingTimer, scheduleMessage, getScheduledMessages, cancelScheduledMessage, onScheduledMessageSent,
     onMessageAck,
     onChecklistUpdated,
+    onRichCardUpdated,
     isSocketConnected, onSocketConnectionChange,
     onE2EEConversationKeysUpdated,
     onE2EEConversationKeyRequested,
@@ -63,6 +67,7 @@ import {
     generateCallEncryptionCredentials,
 } from "../../utils/e2ee"
 import { connectSocket } from "../../socket/socket"
+import { ReportContentModal, ReportTargetType } from "../../components/ReportContentModal"
 import {
     MessageProps, ReplyToProps, ResponseProps,
     TypingPayload, UserStatusPayload, SelectedFileProps, ChecklistProps,
@@ -83,6 +88,7 @@ import {
     WouldYouRatherModal,
 } from "../../components/ConversationFeatureModals"
 import { GifPickerModal, GifSelection } from "../../components/GifPickerModal"
+import { CustomSticker, MAX_STICKER_BYTES } from "../../utils/stickerStorage"
 import {
     ACCENT_SWATCHES,
     BubblyCountdownPayload,
@@ -243,7 +249,7 @@ export interface ChatTheme {
 export const CHAT_THEMES: ChatTheme[] = [
     {
         id: 'bubbly',
-        name: 'Bubbly Warm',
+        name: 'Bydrop Warm',
         icon: '☀️',
         bg: colors.white,
         bubbleMine: colors.myBubble,
@@ -1276,10 +1282,11 @@ const groupInfoStyles = StyleSheet.create({
 
 // ── Attachment Options ──
 const AttachmentOptions = ({
-    onPickImage, onPickGif, onPickFile, onCreatePoll, onSchedule, onCreateChecklist, onOpenGames, onCreateCountdown, onSplitBill, onOpenDoodle, onCreateEvent, onOpenWyr, onClose,
+    onPickImage, onPickGif, onPickSticker, onPickFile, onCreatePoll, onSchedule, onCreateChecklist, onOpenGames, onCreateCountdown, onSplitBill, onOpenDoodle, onCreateEvent, onOpenWyr, onClose,
 }: {
     onPickImage: () => void;
     onPickGif: () => void;
+    onPickSticker: () => void;
     onPickFile: () => void;
     onCreatePoll: () => void;
     onSchedule: () => void;
@@ -1313,6 +1320,13 @@ const AttachmentOptions = ({
                     <Icons.FilmStrip size={verticalScale(20)} color="#7c3aed" weight="fill" />
                 </View>
                 <Typo size={11} fontWeight="600" color={colors.neutral700} textProps={{ numberOfLines: 1 }}>GIF</Typo>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={attachStyles.option} onPress={() => { hapticTap("medium"); onPickSticker(); }} activeOpacity={0.7}>
+                <View style={[attachStyles.iconWrap, { backgroundColor: '#fef3c7' }]}>
+                    <Icons.Sticker size={verticalScale(20)} color="#d97706" weight="fill" />
+                </View>
+                <Typo size={11} fontWeight="600" color={colors.neutral700} textProps={{ numberOfLines: 1 }}>Stickers</Typo>
             </TouchableOpacity>
 
             <TouchableOpacity style={attachStyles.option} onPress={() => { hapticTap("medium"); onPickFile(); }} activeOpacity={0.7}>
@@ -1460,6 +1474,7 @@ const Conversation = () => {
     const isStartingRecordingRef = useRef(false);
     const pendingSchedAckRef = useRef<((res: any) => void) | null>(null);
     const pendingForwardListRef = useRef<((res: any) => void) | null>(null);
+    const flushOfflineLockRef = useRef(false);
     const currentUserRef = useRef(currentUser);
     currentUserRef.current = currentUser;
     const isDirectRef = useRef(type === 'direct');
@@ -1657,7 +1672,16 @@ const Conversation = () => {
     const [pollQuestion, setPollQuestion] = useState('');
     const [pollOptions, setPollOptions] = useState(['', '']);
     const [pollAllowMultiple, setPollAllowMultiple] = useState(false);
+    const [pollIsAnonymous, setPollIsAnonymous] = useState(false);
+    const [pollEndsInHours, setPollEndsInHours] = useState<number>(0);
     const [pollError, setPollError] = useState('');
+    const [reportModalTarget, setReportModalTarget] = useState<{
+        targetType: ReportTargetType;
+        targetUserId?: string;
+        targetMessageId?: string;
+        targetConversationId?: string;
+        targetLabel?: string;
+    } | null>(null);
 
     // ── Pagination ──
     const [page, setPage] = useState(0);
@@ -1723,6 +1747,7 @@ const Conversation = () => {
     const [showQuickRepliesMgr, setShowQuickRepliesMgr] = useState(false);
     const [showInsightsModal, setShowInsightsModal] = useState(false);
     const [showGifModal, setShowGifModal] = useState(false);
+    const [gifModalInitialTab, setGifModalInitialTab] = useState<"gifs" | "stickers">("gifs");
     const [showSplitModal, setShowSplitModal] = useState(false);
     const [showDoodleModal, setShowDoodleModal] = useState(false);
     const [showScratchpadModal, setShowScratchpadModal] = useState(false);
@@ -1733,9 +1758,77 @@ const Conversation = () => {
     const [selectedMsgIds, setSelectedMsgIds] = useState<string[]>([]);
     const [outboxCount, setOutboxCount] = useState(0);
     const [contactCustomStatus, setContactCustomStatus] = useState<{ emoji?: string; text?: string } | null>(null);
+    const [groupBlockedIds, setGroupBlockedIds] = useState<string[]>([]);
+    const [composerCursor, setComposerCursor] = useState<number>(0);
     const focusActiveRef = useRef(false);
     const hideNotifPreviewRef = useRef(false);
     const composerSelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+
+    useEffect(() => {
+        if (type !== "group" || isNotesToSelf) return;
+        const onBlocked = (res: any) => {
+            getBlockedUsers(onBlocked, true);
+            if (res?.success && Array.isArray(res.data)) {
+                setGroupBlockedIds(
+                    res.data
+                        .map((u: any) => String(u?._id || u?.id || u || ""))
+                        .filter(Boolean)
+                );
+            }
+        };
+        getBlockedUsers(onBlocked);
+        getBlockedUsers(null);
+        return () => getBlockedUsers(onBlocked, true);
+    }, [type, isNotesToSelf]);
+
+    const mentionState = useMemo(() => {
+        if (type !== "group" || isNotesToSelf || !message) return null;
+        const cursor = Math.min(Math.max(composerCursor || message.length, 0), message.length);
+        const beforeCursor = message.slice(0, cursor);
+        const match = beforeCursor.match(/(?:^|\s)@([^\s@]{0,24})$/);
+        if (!match) return null;
+        const query = match[1].toLowerCase();
+        const tokenLen = match[1].length + 1; // "@..."
+        const startIdx = cursor - tokenLen;
+        const myId = currentUser?.id ? String(currentUser.id) : "";
+        const blockedSet = new Set(groupBlockedIds);
+
+        const candidates = (participants || [])
+            .filter((p: any) => {
+                const pid = String(p?._id || p?.id || "");
+                if (!pid || pid === myId) return false;
+                if (blockedSet.has(pid)) return false;
+                if (p?.isDeleted || p?.deletedAt || !p?.name) return false;
+                if (!query) return true;
+                return String(p.name).toLowerCase().includes(query);
+            })
+            .slice(0, 6);
+
+        if (candidates.length === 0) return null;
+        return { startIdx, endIdx: cursor, candidates };
+    }, [type, isNotesToSelf, message, composerCursor, participants, currentUser?.id, groupBlockedIds]);
+
+    const handleInsertMention = useCallback(
+        (member: any) => {
+            if (!mentionState) return;
+            hapticTap("light");
+            const rawName = String(member?.name || "Member").trim();
+            const handle =
+                rawName.replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 32) || "Member";
+            const inserted = `@${handle} `;
+            const before = message.slice(0, mentionState.startIdx);
+            const after = message.slice(mentionState.endIdx);
+            const nextText = `${before}${inserted}${after}`;
+            const nextCursor = before.length + inserted.length;
+            composerSelectionRef.current = { start: nextCursor, end: nextCursor };
+            setComposerCursor(nextCursor);
+            setMessage(nextText);
+            if (conversationId) {
+                AsyncStorage.setItem(`@bubbly_draft_${conversationId}`, nextText).catch(() => {});
+            }
+        },
+        [mentionState, message, conversationId]
+    );
 
     useEffect(() => {
         const loadFeatureState = () => {
@@ -1855,21 +1948,45 @@ const Conversation = () => {
     }, [messages, conversationId, isNotesToSelf]);
 
     // ── Scheduled Messages (Feature 3: Backend Worker + Local Notes Fallback) ──
-    const [scheduledMessages, setScheduledMessages] = useState<{ id: string; conversationId: string; content: string; sendAt: number; label: string }[]>([]);
+    const [scheduledMessages, setScheduledMessages] = useState<Array<{
+        id: string;
+        conversationId: string;
+        content: string;
+        sendAt: number;
+        label: string;
+        isEncrypted?: boolean;
+        e2ee?: any;
+        attachement?: string | null;
+        attachmentMeta?: any;
+    }>>([]);
     const [showScheduleModal, setShowScheduleModal] = useState(false);
 
     useEffect(() => {
         if (!conversationId) return;
         if (!isNotesToSelf && isSocketConnected()) {
-            const onSchedList = (res: any) => {
+            const onSchedList = async (res: any) => {
                 if (res?.success && Array.isArray(res.data)) {
-                    setScheduledMessages(res.data.map((s: any) => ({
-                        id: s._id || s.id,
-                        conversationId: s.conversationId,
-                        content: s.content,
-                        sendAt: new Date(s.sendAt).getTime(),
-                        label: new Date(s.sendAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                    })));
+                    const convKey = await ensureConvKey().catch(() => null);
+                    setScheduledMessages(res.data.map((s: any) => {
+                        let resolvedContent = s.content || "";
+                        if (s.isEncrypted && s.e2ee && convKey) {
+                            const dec = decryptMessagePayload(s.e2ee, convKey);
+                            if (dec?.content) resolvedContent = dec.content;
+                        } else if (s.isEncrypted && !resolvedContent) {
+                            resolvedContent = "🔒 Encrypted scheduled message";
+                        }
+                        return {
+                            id: s._id || s.id,
+                            conversationId: s.conversationId,
+                            content: resolvedContent,
+                            sendAt: new Date(s.sendAt).getTime(),
+                            label: new Date(s.sendAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                            isEncrypted: s.isEncrypted || false,
+                            e2ee: s.e2ee || null,
+                            attachement: s.attachement || null,
+                            attachmentMeta: s.attachmentMeta || null,
+                        };
+                    }));
                 }
             };
             getScheduledMessages(onSchedList);
@@ -1888,7 +2005,7 @@ const Conversation = () => {
         }).catch(() => {});
     }, [conversationId, isNotesToSelf]);
 
-    const saveScheduled = useCallback(async (list: { id: string; conversationId: string; content: string; sendAt: number; label: string }[]) => {
+    const saveScheduled = useCallback(async (list: Array<{ id: string; conversationId: string; content: string; sendAt: number; label: string; isEncrypted?: boolean; e2ee?: any; attachement?: string | null; attachmentMeta?: any }>) => {
         setScheduledMessages(list);
         if (conversationId) {
             await AsyncStorage.setItem(`@bubbly_scheduled_${conversationId}`, JSON.stringify(list)).catch(() => {});
@@ -1923,17 +2040,23 @@ const Conversation = () => {
                         return updated;
                     });
                 } else {
-                    due.forEach((item) => {
-                        newMessage({
-                            conversationId,
-                            sender: { id: currentUser?.id, name: currentUser?.name, avatar: currentUser?.avatar },
-                            content: item.content,
-                            attachement: null,
-                            attachmentMeta: null,
-                            type: 'text',
-                            replyTo: null,
+                    ensureConvKey().then((convKey) => {
+                        if (!convKey) return;
+                        due.forEach((item) => {
+                            const e2ee = item.e2ee || encryptMessagePayload({ content: item.content, type: "text" }, convKey);
+                            newMessage({
+                                conversationId,
+                                sender: { id: currentUser?.id, name: currentUser?.name, avatar: currentUser?.avatar },
+                                content: "",
+                                attachement: null,
+                                attachmentMeta: null,
+                                type: 'text',
+                                replyTo: null,
+                                isEncrypted: true,
+                                e2ee,
+                            });
                         });
-                    });
+                    }).catch(() => {});
                 }
             }
         }, 5000);
@@ -1947,20 +2070,53 @@ const Conversation = () => {
             if (!raw) return;
             const list = JSON.parse(raw);
             if (!Array.isArray(list) || list.length === 0) return;
+
+            // Use in-flight lock to prevent duplicate flush attempts
+            if (flushOfflineLockRef.current) return;
+            flushOfflineLockRef.current = true;
+
+            const convKey = await ensureConvKey().catch(() => null);
+            if (!convKey) {
+                flushOfflineLockRef.current = false;
+                return;
+            }
+
             for (const item of list) {
                 const sendAtIso = new Date(Math.max(Number(item.sendAt) || Date.now(), Date.now() + 20_000)).toISOString();
+
+                const onSchedAck = (res: any) => {
+                    if (res?.success) {
+                        // Remove from local storage on success
+                        const remaining = scheduledMessages.filter(m => m.id !== item.id);
+                        saveScheduled(remaining);
+                        getScheduledMessages({ conversationId });
+                    }
+                };
+
+                // Track pending ack
+                pendingSchedAckRef.current = onSchedAck;
+                scheduleMessage(onSchedAck);
+
+                const e2eePayload = item.isEncrypted && item.e2ee
+                    ? item.e2ee
+                    : encryptMessagePayload({ content: item.content || "", type: "text" }, convKey);
+
+                // Send strictly encrypted without plaintext fallback
                 scheduleMessage({
                     conversationId,
-                    content: item.content,
+                    content: "",
                     sendAt: sendAtIso,
+                    isEncrypted: true,
+                    e2ee: e2eePayload,
+                    attachement: null,
+                    attachmentMeta: null,
                 });
             }
-            await AsyncStorage.removeItem(`@bubbly_scheduled_${conversationId}`).catch(() => {});
-            getScheduledMessages({ conversationId });
+            flushOfflineLockRef.current = false;
         } catch (_) {}
-    }, [conversationId, isNotesToSelf]);
+    }, [conversationId, isNotesToSelf, pendingSchedAckRef, scheduledMessages, saveScheduled, getScheduledMessages]);
 
-    const handleConfirmSchedule = (delayMs: number, label: string) => {
+    const handleConfirmSchedule = async (delayMs: number, label: string) => {
         if (!message.trim()) {
             setShowScheduleModal(false);
             setTimeout(() => {
@@ -1969,11 +2125,24 @@ const Conversation = () => {
             return;
         }
         const safeDelay = Math.max(delayMs, 20_000);
+        const plainDraft = message.trim();
         if (!isNotesToSelf && isSocketConnected()) {
             const sendAtIso = new Date(Date.now() + safeDelay).toISOString();
             if (pendingSchedAckRef.current) {
                 scheduleMessage(pendingSchedAckRef.current, true);
             }
+
+            const convKey = await ensureConvKey().catch(() => null);
+            if (!convKey) {
+                setShowScheduleModal(false);
+                setTimeout(() => {
+                    BubblyAlert.alert("Encryption Key Pending", "E2EE key exchange is still completing. Please try again in a moment.");
+                }, 90);
+                return;
+            }
+
+            const e2eePayload = encryptMessagePayload({ content: plainDraft, type: "text" }, convKey);
+
             const onSchedAck = (res: any) => {
                 scheduleMessage(onSchedAck, true);
                 pendingSchedAckRef.current = null;
@@ -1981,9 +2150,11 @@ const Conversation = () => {
                     setScheduledMessages(prev => [...prev, {
                         id: res.data._id || `sched_${Date.now()}`,
                         conversationId: conversationId as string,
-                        content: res.data.content,
+                        content: plainDraft,
                         sendAt: new Date(res.data.sendAt).getTime(),
                         label,
+                        isEncrypted: true,
+                        e2ee: res.data.e2ee || e2eePayload,
                     }]);
                 } else {
                     BubblyAlert.alert("Schedule Error", res?.msg || "Could not schedule message.");
@@ -1991,24 +2162,37 @@ const Conversation = () => {
             };
             pendingSchedAckRef.current = onSchedAck;
             scheduleMessage(onSchedAck);
+
+            // Zero-knowledge schedule: never send plaintext content when E2EE is used
             scheduleMessage({
                 conversationId,
-                content: message.trim(),
+                content: "",
                 sendAt: sendAtIso,
+                isEncrypted: true,
+                e2ee: e2eePayload,
             });
             setMessage("");
             setShowScheduleModal(false);
             setTimeout(() => {
-                BubblyAlert.alert("Message Scheduled ⏱️", `Your message will be automatically delivered in ${label.toLowerCase()}.`);
+                BubblyAlert.alert("Message Scheduled ⏱️", "Encrypted message scheduled securely 🔒");
             }, 90);
             return;
         }
+        // Offline/local storage path
+        const convKeyForOffline = isNotesToSelf ? null : await ensureConvKey().catch(() => null);
+        const isEncryptedLocal = Boolean(convKeyForOffline);
+        const e2eePayloadLocal = isEncryptedLocal && convKeyForOffline
+            ? encryptMessagePayload({ content: plainDraft, type: "text" }, convKeyForOffline)
+            : null;
+
         const item = {
             id: `sched_${Date.now()}`,
             conversationId: conversationId as string,
-            content: message.trim(),
+            content: plainDraft,
             sendAt: Date.now() + safeDelay,
             label,
+            isEncrypted: isEncryptedLocal,
+            e2ee: e2eePayloadLocal,
         };
         const updated = [...scheduledMessages, item];
         saveScheduled(updated);
@@ -2182,16 +2366,31 @@ const Conversation = () => {
             if (!Array.isArray(queue) || queue.length === 0) { setOutboxCount(0); return; }
             setOutboxCount(queue.length);
 
+            const convKey = await ensureConvKey().catch(() => null);
+            if (!convKey) {
+                // Keep queued in outbox until E2EE key sync completes — never send plaintext
+                return;
+            }
+
             for (const item of queue) {
+                const e2ee = item.isEncrypted && item.e2ee
+                    ? item.e2ee
+                    : encryptMessagePayload({
+                        content: item.content || "",
+                        type: item.type || "text",
+                    }, convKey);
+
                 newMessage({
                     conversationId: item.conversationId,
                     sender: item.sender,
-                    content: item.content,
-                    attachement: item.attachement,
-                    attachmentMeta: item.attachmentMeta,
-                    type: item.type,
+                    content: "",
+                    attachement: null,
+                    attachmentMeta: null,
+                    type: item.type || "text",
                     replyTo: item.replyTo,
                     isSilent: !!item.isSilent,
+                    isEncrypted: true,
+                    e2ee,
                     clientId: item.tempId,
                 });
                 if (item.tempId) {
@@ -2380,6 +2579,14 @@ const Conversation = () => {
             }
         };
 
+        const richCardUpdatedHandler = (res: any) => {
+            if (res?.success && res.data?.conversationId === conversationId && res.data?.messageId) {
+                setMessages(prev => prev.map(m =>
+                    m.id === res.data.messageId ? { ...m, cardState: res.data.cardState } : m
+                ));
+            }
+        };
+
         const messageAckHandler = async (ack: any) => {
             if (!ack?.clientId) return;
             if (!ack?.success) {
@@ -2452,6 +2659,7 @@ const Conversation = () => {
         setDisappearingTimer(disappearingHandler);
         onScheduledMessageSent(scheduledSentHandler);
         onChecklistUpdated(checklistUpdatedHandler);
+        onRichCardUpdated(richCardUpdatedHandler);
         onMessageAck(messageAckHandler);
 
         initialLoadTimerRef.current = setTimeout(() => {
@@ -2494,6 +2702,7 @@ const Conversation = () => {
             setDisappearingTimer(disappearingHandler, true);
             onScheduledMessageSent(scheduledSentHandler, true);
             onChecklistUpdated(checklistUpdatedHandler, true);
+            onRichCardUpdated(richCardUpdatedHandler, true);
             onMessageAck(messageAckHandler, true);
             if (pendingSchedAckRef.current) {
                 scheduleMessage(pendingSchedAckRef.current, true);
@@ -2662,6 +2871,10 @@ const Conversation = () => {
             question: pollQuestion.trim(),
             options: validOptions,
             allowMultiple: pollAllowMultiple,
+            isAnonymous: pollIsAnonymous,
+            endsAt: pollEndsInHours > 0
+                ? new Date(Date.now() + pollEndsInHours * 3600 * 1000).toISOString()
+                : null,
         });
 
         setShowPollModal(false);
@@ -2669,6 +2882,8 @@ const Conversation = () => {
         setPollQuestion('');
         setPollOptions(['', '']);
         setPollAllowMultiple(false);
+        setPollIsAnonymous(false);
+        setPollEndsInHours(0);
     };
 
     // ─────────────────────────────────────────────
@@ -2713,6 +2928,14 @@ const Conversation = () => {
 
         const finalizeIncoming = (resolvedMsg: MessageProps) => {
             const isOwnMessage = resolvedMsg.sender?.id?.toString() === currentUser?.id?.toString();
+
+            const msgBytes = (resolvedMsg.content?.length || 0) + 120;
+            const mediaBytes = Number(resolvedMsg.attachmentMeta?.size || 0);
+            recordNetworkUsage(
+                isOwnMessage
+                    ? { messagesSent: 1, messageBytes: msgBytes, mediaBytes }
+                    : { messagesReceived: 1, messageBytes: msgBytes, mediaBytes }
+            ).catch(() => {});
 
             setMessageStatuses(prev => ({
                 ...prev,
@@ -2912,7 +3135,21 @@ const Conversation = () => {
 
     const starMessageHandler = useCallback((res: any) => {
         if (res?.success && res.data?.conversationId === conversationId) {
-            setMessages(prev => prev.map(m => m.id === res.data.messageId ? { ...m, isSaved: res.data.isSaved } : m));
+            setMessages((prev) => {
+                const msg = prev.find(m => m.id === res.data.messageId);
+                if (!msg) return prev;
+
+                // Decrypt E2EE message if needed
+                let updatedMsg = { ...msg, isSaved: res.data.isSaved };
+                if (msg.isEncrypted && msg.e2ee && convKeyRef.current) {
+                    const plain = decryptMessagePayload(msg.e2ee, convKeyRef.current);
+                    if (plain && plain.content !== undefined) {
+                        // Do NOT overwrite ciphertext - just update content for display
+                        updatedMsg = { ...updatedMsg, content: plain.content };
+                    }
+                }
+                return prev.map(m => m.id === res.data.messageId ? updatedMsg : m);
+            });
         }
     }, [conversationId]);
 
@@ -3015,42 +3252,25 @@ const Conversation = () => {
         };
         setMessages(prev => [optimisticCard, ...prev]);
         setMessageStatuses(prev => ({ ...prev, [clientId]: "sending" }));
-        if (!checklistObj) {
-            ensureConvKey().then((convKey) => {
-                if (convKey) {
-                    const e2ee = encryptMessagePayload({ content: textPayload, type: "text" }, convKey);
-                    newMessage({
-                        conversationId,
-                        sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
-                        content: "",
-                        type: "text",
-                        isSilent: isSilentSend,
-                        isEncrypted: true,
-                        e2ee,
-                        clientId,
-                    });
-                } else {
-                    newMessage({
-                        conversationId,
-                        sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
-                        content: textPayload,
-                        type: "text",
-                        isSilent: isSilentSend,
-                        clientId,
-                    });
-                }
-            }).catch(() => {});
-        } else {
+        const msgType = checklistObj ? "checklist" : "text";
+        ensureConvKey().then((convKey) => {
+            if (!convKey) {
+                setMessages(prev => prev.filter(m => m.id !== clientId));
+                BubblyAlert.alert("Encryption Key Pending", "E2EE key exchange is still completing. Please try again in a moment.");
+                return;
+            }
+            const e2ee = encryptMessagePayload({ content: textPayload, type: msgType }, convKey);
             newMessage({
                 conversationId,
                 sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
-                content: textPayload,
-                type: "checklist",
-                checklist: checklistObj,
+                content: "",
+                type: msgType,
                 isSilent: isSilentSend,
+                isEncrypted: true,
+                e2ee,
                 clientId,
             });
-        }
+        }).catch(() => {});
         recordMessageSentActivity(conversationId as string);
         setIsSilentSend(false);
     }, [currentUser, conversationId, isNotesToSelf, isSilentSend, ensureConvKey]);
@@ -3461,33 +3681,31 @@ const Conversation = () => {
         setIsUploadingVoice(true);
         try {
             const convKey = await ensureConvKey().catch(() => null);
-            if (convKey) {
-                const encVoice = await uploadEncryptedFileToCloudinary(uri, "e2ee-voice");
-                if (!encVoice.success || !encVoice.data) { BubblyAlert.alert("Error", "Could not upload encrypted voice message"); return; }
-                const e2ee = encryptMessagePayload({
-                    content: "",
-                    type: "voice",
-                    voiceUrl: encVoice.data.url,
-                    voiceDuration: duration,
-                    voiceFileKey: encVoice.data.fileKey,
-                    voiceFileNonce: encVoice.data.fileNonce,
-                }, convKey);
-                newMessage({
-                    conversationId,
-                    sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
-                    content: "",
-                    type: "voice",
-                    voiceDuration: duration,
-                    replyTo: replyTo?.id || null,
-                    isSilent: isSilentSend,
-                    isEncrypted: true,
-                    e2ee,
-                });
-            } else {
-                const uploadResult = await uploadAudioToCloudinary(uri, "voice-messages");
-                if (!uploadResult.success || !uploadResult.data) { BubblyAlert.alert("Error", "Could not upload voice message"); return; }
-                newMessage({ conversationId, sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar }, content: "", attachement: null, replyTo: replyTo?.id || null, voiceUrl: uploadResult.data, voiceDuration: duration, isSilent: isSilentSend });
+            if (!convKey) {
+                BubblyAlert.alert("Encryption Key Pending", "E2EE key exchange is still completing. Please try again in a moment.");
+                return;
             }
+            const encVoice = await uploadEncryptedFileToCloudinary(uri, "e2ee-voice");
+            if (!encVoice.success || !encVoice.data) { BubblyAlert.alert("Error", "Could not upload encrypted voice message"); return; }
+            const e2ee = encryptMessagePayload({
+                content: "",
+                type: "voice",
+                voiceUrl: encVoice.data.url,
+                voiceDuration: duration,
+                voiceFileKey: encVoice.data.fileKey,
+                voiceFileNonce: encVoice.data.fileNonce,
+            }, convKey);
+            newMessage({
+                conversationId,
+                sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
+                content: "",
+                type: "voice",
+                voiceDuration: duration,
+                replyTo: replyTo?.id || null,
+                isSilent: isSilentSend,
+                isEncrypted: true,
+                e2ee,
+            });
             recordMessageSentActivity(conversationId as string);
             setReplyTo(null);
             setIsSilentSend(false);
@@ -3515,6 +3733,117 @@ const Conversation = () => {
             }
         } catch {
             BubblyAlert.alert("Error", "Could not open image library.");
+        }
+    };
+
+    const handleSendSticker = async (sticker: CustomSticker) => {
+        setShowGifModal(false);
+        if (!currentUser || !conversationId) return;
+        if (sticker.size > MAX_STICKER_BYTES) {
+            BubblyAlert.alert("Sticker Too Large", "Stickers must be 2 MB or smaller.");
+            return;
+        }
+        hapticTap("heavy");
+
+        const stickerMeta = {
+            url: sticker.imageUri,
+            name: "bydrop_sticker.jpg",
+            mimeType: sticker.mimeType || "image/jpeg",
+            size: sticker.size || 0,
+            resourceType: "image" as const,
+            isSticker: true,
+            stickerShape: sticker.shape,
+            stickerCaption: sticker.caption,
+            stickerCaptionColor: sticker.captionColor,
+            stickerCaptionOutline: sticker.captionOutline,
+        };
+
+        if (isNotesToSelf) {
+            const clientId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const noteStickerMsg: MessageProps = {
+                id: clientId,
+                conversationId: conversationId as string,
+                sender: { id: currentUser.id as string, name: currentUser.name || "You", avatar: currentUser.avatar || null },
+                content: sticker.caption || "",
+                attachement: sticker.imageUri,
+                attachmentMeta: stickerMeta,
+                type: "image",
+                replyTo: replyTo || null,
+                reactions: [],
+                createdAt: new Date().toISOString(),
+            };
+            setMessages((prev) => [noteStickerMsg, ...prev]);
+            setReplyTo(null);
+            return;
+        }
+
+        if (!isSocketConnected()) {
+            BubblyAlert.alert("Offline", "You need an internet connection to send stickers.");
+            return;
+        }
+
+        try {
+            const convKey = await ensureConvKey().catch(() => null);
+            if (!convKey) {
+                BubblyAlert.alert("Encryption Key Pending", "E2EE key exchange is still completing. Please try again in a moment.");
+                return;
+            }
+            setLoading(true);
+            const encUpload = await uploadEncryptedFileToCloudinary(sticker.imageUri, "e2ee-media");
+            if (!encUpload.success || !encUpload.data) {
+                BubblyAlert.alert("Sticker Error", "Could not encrypt and upload custom sticker.");
+                return;
+            }
+            const resolvedMeta = {
+                ...stickerMeta,
+                url: encUpload.data.url,
+                size: encUpload.data.size || stickerMeta.size,
+                fileKey: encUpload.data.fileKey,
+                fileNonce: encUpload.data.fileNonce,
+            };
+            const clientId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const currentReply = replyTo;
+            const currentSilent = isSilentSend;
+            const optimisticMsg: MessageProps = {
+                id: clientId,
+                conversationId: conversationId as string,
+                sender: { id: currentUser.id as string, name: currentUser.name || "You", avatar: currentUser.avatar || null },
+                content: sticker.caption || "",
+                attachement: sticker.imageUri,
+                attachmentMeta: resolvedMeta,
+                type: "image",
+                replyTo: currentReply || null,
+                reactions: [],
+                isSilent: currentSilent,
+                createdAt: new Date().toISOString(),
+            };
+            setMessages((prev) => [optimisticMsg, ...prev]);
+            setMessageStatuses((prev) => ({ ...prev, [clientId]: "sending" }));
+            setReplyTo(null);
+            setIsSilentSend(false);
+
+            const e2ee = encryptMessagePayload({
+                content: sticker.caption || "",
+                type: "image",
+                attachement: encUpload.data.url,
+                attachmentMeta: resolvedMeta as any,
+            }, convKey);
+            newMessage({
+                conversationId,
+                sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
+                content: "",
+                type: "image",
+                replyTo: currentReply?.id || null,
+                isSilent: currentSilent,
+                isEncrypted: true,
+                e2ee,
+                clientId,
+            });
+            recordMessageSentActivity(conversationId as string);
+        } catch {
+            BubblyAlert.alert("Sticker Error", "Failed to send custom sticker.");
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -3562,18 +3891,28 @@ const Conversation = () => {
         }
 
         try {
+            const convKey = await ensureConvKey().catch(() => null);
+            if (!convKey) {
+                BubblyAlert.alert("Encryption Key Pending", "E2EE key exchange is still completing. Please try again in a moment.");
+                return;
+            }
+
             let resolvedUrl = selection.url || "";
+            let gifFileKey: string | undefined;
+            let gifFileNonce: string | undefined;
+            let resolvedSize = selection.size || 0;
+
             if (selection.localUri && !resolvedUrl) {
                 setLoading(true);
-                const uploadResult = await uploadFileToCloudinary(
-                    { uri: selection.localUri, mimeType: "image/gif", name: selection.name || "animated.gif" },
-                    "message-attachements"
-                );
-                if (!uploadResult.success || !uploadResult.data) {
-                    BubblyAlert.alert("GIF Error", "Could not upload the selected GIF.");
+                const encGif = await uploadEncryptedFileToCloudinary(selection.localUri, "e2ee-media");
+                if (!encGif.success || !encGif.data) {
+                    BubblyAlert.alert("GIF Error", "Could not encrypt and upload the selected GIF.");
                     return;
                 }
-                resolvedUrl = uploadResult.data;
+                resolvedUrl = encGif.data.url;
+                gifFileKey = encGif.data.fileKey;
+                gifFileNonce = encGif.data.fileNonce;
+                resolvedSize = encGif.data.size || resolvedSize;
             }
             if (!resolvedUrl) return;
 
@@ -3584,15 +3923,16 @@ const Conversation = () => {
                 url: resolvedUrl,
                 name: selection.name || "animated.gif",
                 mimeType: "image/gif",
-                size: selection.size || 0,
+                size: resolvedSize,
                 resourceType: "image" as const,
+                ...(gifFileKey && gifFileNonce ? { fileKey: gifFileKey, fileNonce: gifFileNonce } : {}),
             };
             const optimisticGifMsg: MessageProps = {
                 id: clientId,
                 conversationId: conversationId as string,
                 sender: { id: currentUser.id as string, name: currentUser.name || "You", avatar: currentUser.avatar || null },
                 content: "",
-                attachement: resolvedUrl,
+                attachement: selection.localUri || resolvedUrl,
                 attachmentMeta: gifMeta,
                 type: 'image',
                 replyTo: currentReply || null,
@@ -3606,38 +3946,23 @@ const Conversation = () => {
             setReplyTo(null);
             setIsSilentSend(false);
 
-            const convKey = await ensureConvKey().catch(() => null);
-            if (convKey) {
-                const e2ee = encryptMessagePayload({
-                    content: "",
-                    type: "image",
-                    attachement: resolvedUrl,
-                    attachmentMeta: gifMeta as any,
-                }, convKey);
-                newMessage({
-                    conversationId,
-                    sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
-                    content: "",
-                    type: 'image',
-                    replyTo: currentReply?.id || null,
-                    isSilent: currentSilent,
-                    isEncrypted: true,
-                    e2ee,
-                    clientId,
-                });
-            } else {
-                newMessage({
-                    conversationId,
-                    sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
-                    content: "",
-                    attachement: resolvedUrl,
-                    attachmentMeta: gifMeta,
-                    type: 'image',
-                    replyTo: currentReply?.id || null,
-                    isSilent: currentSilent,
-                    clientId,
-                });
-            }
+            const e2ee = encryptMessagePayload({
+                content: "",
+                type: "image",
+                attachement: resolvedUrl,
+                attachmentMeta: gifMeta as any,
+            }, convKey);
+            newMessage({
+                conversationId,
+                sender: { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
+                content: "",
+                type: 'image',
+                replyTo: currentReply?.id || null,
+                isSilent: currentSilent,
+                isEncrypted: true,
+                e2ee,
+                clientId,
+            });
             recordMessageSentActivity(conversationId as string);
         } catch {
             BubblyAlert.alert("GIF Error", "Failed to send GIF.");
@@ -3866,17 +4191,26 @@ const Conversation = () => {
                     clientId,
                 });
             } else {
-                newMessage({
-                    conversationId,
-                    sender: { id: currentUser?.id, name: currentUser.name, avatar: currentUser.avatar },
-                    content: cleanText,
-                    attachement: null,
-                    attachmentMeta: null,
-                    type: 'text',
-                    replyTo: currentReply?.id || null,
-                    isSilent: currentSilent,
-                    clientId,
-                });
+                // Never fall back to plaintext in E2EE chats: queue safely into outbox until keys sync
+                try {
+                    const outboxKey = `@bubbly_outbox_${conversationId}`;
+                    const raw = await AsyncStorage.getItem(outboxKey);
+                    const queue = raw ? JSON.parse(raw) : [];
+                    queue.push({
+                        conversationId,
+                        sender: { id: currentUser?.id, name: currentUser.name, avatar: currentUser.avatar },
+                        content: cleanText,
+                        attachement: null,
+                        attachmentMeta: null,
+                        type: 'text',
+                        replyTo: currentReply?.id || null,
+                        isSilent: currentSilent,
+                        tempId: clientId,
+                    });
+                    await AsyncStorage.setItem(outboxKey, JSON.stringify(queue));
+                    setOutboxCount(queue.length);
+                } catch {}
+                return;
             }
             recordMessageSentActivity(conversationId as string);
             return;
@@ -3889,71 +4223,45 @@ const Conversation = () => {
             let messageType = 'text';
 
             const convKey = await ensureConvKey().catch(() => null);
+            if (!convKey) {
+                setLoading(false);
+                BubblyAlert.alert("Encryption Key Pending", "E2EE key exchange is still completing. Please try again in a moment.");
+                return;
+            }
             if (selectedFile) {
-                if (convKey) {
-                    const encMedia = await uploadEncryptedFileToCloudinary(selectedFile.uri, "e2ee-media");
-                    if (!encMedia.success || !encMedia.data) { setLoading(false); BubblyAlert.alert("Error", "Could not upload encrypted file!"); return; }
-                    messageType = selectedFile.isImage ? 'image' : 'file';
-                    attachmentMeta = {
-                        url: encMedia.data.url,
-                        name: selectedFile.name,
-                        size: encMedia.data.size || selectedFile.size,
-                        mimeType: selectedFile.mimeType,
-                        resourceType: (selectedFile.isImage ? "image" : "raw") as any,
-                        isViewOnce: selectedFile.isImage ? isViewOnce : false,
-                        isHd: selectedFile.isImage ? isHd : false,
-                        fileKey: encMedia.data.fileKey,
-                        fileNonce: encMedia.data.fileNonce,
-                    };
-                } else if (selectedFile.isImage) {
-                    const uploadResult = await uploadFileToCloudinary(
-                        { uri: selectedFile.uri, mimeType: selectedFile.mimeType, name: selectedFile.name },
-                        "message-attachements"
-                    );
-                    if (!uploadResult.success) { setLoading(false); BubblyAlert.alert("Error", "Could not send the image!"); return; }
-                    attachement = uploadResult.data;
-                    attachmentMeta = { url: uploadResult.data, name: selectedFile.name, size: selectedFile.size, mimeType: selectedFile.mimeType, isViewOnce, isHd };
-                    messageType = 'image';
-                } else {
-                    const uploadResult = await uploadDocumentToCloudinary(selectedFile.uri, selectedFile.mimeType, selectedFile.name, "chat-files");
-                    if (!uploadResult.success || !uploadResult.data) { setLoading(false); BubblyAlert.alert("Error", "Could not send the file!"); return; }
-                    attachement = uploadResult.data.url;
-                    attachmentMeta = { url: uploadResult.data.url, name: uploadResult.data.name, mimeType: uploadResult.data.mimeType, size: uploadResult.data.size, resourceType: uploadResult.data.resourceType };
-                    messageType = 'file';
-                }
+                const encMedia = await uploadEncryptedFileToCloudinary(selectedFile.uri, "e2ee-media");
+                if (!encMedia.success || !encMedia.data) { setLoading(false); BubblyAlert.alert("Error", "Could not upload encrypted file!"); return; }
+                messageType = selectedFile.isImage ? 'image' : 'file';
+                attachmentMeta = {
+                    url: encMedia.data.url,
+                    name: selectedFile.name,
+                    size: encMedia.data.size || selectedFile.size,
+                    mimeType: selectedFile.mimeType,
+                    resourceType: (selectedFile.isImage ? "image" : "raw") as any,
+                    isViewOnce: selectedFile.isImage ? isViewOnce : false,
+                    isHd: selectedFile.isImage ? isHd : false,
+                    fileKey: encMedia.data.fileKey,
+                    fileNonce: encMedia.data.fileNonce,
+                };
             }
 
-            if (convKey) {
-                const e2ee = encryptMessagePayload({
-                    content: message.trim(),
-                    type: messageType,
-                    attachement: null,
-                    attachmentMeta: attachmentMeta as any,
-                }, convKey);
-                newMessage({
-                    conversationId,
-                    sender: { id: currentUser?.id, name: currentUser.name, avatar: currentUser.avatar },
-                    content: "",
-                    type: messageType,
-                    replyTo: replyTo?.id || null,
-                    isSilent: isSilentSend,
-                    isViewOnce: selectedFile?.isImage ? isViewOnce : false,
-                    isEncrypted: true,
-                    e2ee,
-                });
-            } else {
-                newMessage({
-                    conversationId,
-                    sender: { id: currentUser?.id, name: currentUser.name, avatar: currentUser.avatar },
-                    content: message.trim(),
-                    attachement,
-                    attachmentMeta,
-                    type: messageType,
-                    replyTo: replyTo?.id || null,
-                    isSilent: isSilentSend,
-                    isViewOnce: selectedFile?.isImage ? isViewOnce : false,
-                });
-            }
+            const e2ee = encryptMessagePayload({
+                content: message.trim(),
+                type: messageType,
+                attachement: null,
+                attachmentMeta: attachmentMeta as any,
+            }, convKey);
+            newMessage({
+                conversationId,
+                sender: { id: currentUser?.id, name: currentUser.name, avatar: currentUser.avatar },
+                content: "",
+                type: messageType,
+                replyTo: replyTo?.id || null,
+                isSilent: isSilentSend,
+                isViewOnce: selectedFile?.isImage ? isViewOnce : false,
+                isEncrypted: true,
+                e2ee,
+            });
             recordMessageSentActivity(conversationId as string);
             if (draftSaveTimerRef.current) {
                 clearTimeout(draftSaveTimerRef.current);
@@ -4112,7 +4420,7 @@ const Conversation = () => {
                                 : formatRichPreviewText(m.content) || (m.type === 'image' ? '[Photo]' : m.type === 'voice' ? '[Voice Note]' : '[Attachment]');
                             return `[${time}] ${sender}: ${content}`;
                         });
-                        const chatText = `--- Bubbly Chat Export: ${conversationName} ---\nExported on: ${moment().format('LLL')}\nTotal Messages: ${messages.length}\n\n` + lines.join('\n');
+                        const chatText = `--- Bydrop Chat Export: ${conversationName} ---\nExported on: ${moment().format('LLL')}\nTotal Messages: ${messages.length}\n\n` + lines.join('\n');
                         try {
                             const res = await Share.share({
                                 title: `Chat History - ${conversationName}`,
@@ -4265,6 +4573,19 @@ const Conversation = () => {
         if (type === 'group') {
             options.push({ text: "Group Members & Info", onPress: () => setGroupInfoVisible(true) });
         }
+        if (!isNotesToSelf) {
+            options.push({
+                text: type === 'group' ? "Report Group" : "Report User",
+                style: "destructive",
+                onPress: () =>
+                    setReportModalTarget({
+                        targetType: type === 'group' ? "group" : "user",
+                        targetUserId: type === 'group' ? undefined : otherParticipant?._id,
+                        targetConversationId: conversationId as string,
+                        targetLabel: (isDirect ? otherParticipant?.name : name) || "Conversation",
+                    }),
+            });
+        }
         options.push({ text: "Cancel", style: "cancel" });
 
         BubblyAlert.alert("Chat Options", undefined, options);
@@ -4382,6 +4703,20 @@ const Conversation = () => {
 
     const selectedIdSet = useMemo(() => new Set(selectedMsgIds), [selectedMsgIds]);
 
+    const handleReportMessage = useCallback(
+        (msg: MessageProps) =>
+            setReportModalTarget({
+                targetType: "message",
+                targetMessageId: msg.id,
+                targetUserId: msg.sender?.id,
+                targetConversationId: msg.conversationId || (conversationId as string),
+                targetLabel: msg.sender?.name ? `Message from ${msg.sender.name}` : "Reported message",
+            }),
+        [conversationId]
+    );
+
+    const messageKeyExtractor = useCallback((item: MessageListItem) => item.id, []);
+
     // ── Memoized Message Item Renderer (High Performance) ──
     const renderMessageItem = useCallback(({ item }: { item: MessageListItem }) => {
         if (item.type === 'separator') {
@@ -4412,6 +4747,7 @@ const Conversation = () => {
                 onEnterSelectionMode={handleEnterSelectionMode}
                 onToggleChecklistLocal={handleToggleChecklistLocal}
                 onReplayGame={handleReplayGame}
+                onReportMessage={handleReportMessage}
                 bubbleCornerStyle={appearance.bubbleStyle}
                 chatFontScale={appearance.fontScale}
             />
@@ -4433,6 +4769,7 @@ const Conversation = () => {
         handleEnterSelectionMode,
         handleToggleChecklistLocal,
         handleReplayGame,
+        handleReportMessage,
         appearance.bubbleStyle,
         appearance.fontScale,
         messageStatuses,
@@ -4658,7 +4995,7 @@ const Conversation = () => {
                         inverted={true}
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={styles.messagesContent}
-                        keyExtractor={(item) => item.id}
+                        keyExtractor={messageKeyExtractor}
                         renderItem={renderMessageItem}
                         onEndReached={handleLoadMore}
                         onEndReachedThreshold={0.3}
@@ -4677,12 +5014,7 @@ const Conversation = () => {
                         ListHeaderComponent={typingUser ? <TypingIndicator name={typingUser} isDirect={isDirect as boolean} /> : null}
                         ListEmptyComponent={
                             isInitialLoading ? (
-                                <View style={styles.emptyState}>
-                                    <Loading />
-                                    <Typo size={13} color={colors.neutral400} style={{ marginTop: spacingY._8 }}>
-                                        Loading messages...
-                                    </Typo>
-                                </View>
+                                <ChatMessagesSkeleton dark={selectedTheme.isDark} />
                             ) : (
                                 <View style={styles.emptyState}>
                                     <View style={styles.emptyIconWrap}>
@@ -4815,6 +5147,49 @@ const Conversation = () => {
                                 </TouchableOpacity>
                             </View>
                         )}
+                        {mentionState && (
+                            <View
+                                style={{
+                                    backgroundColor: colors.neutral50,
+                                    borderRadius: radius._15,
+                                    borderWidth: 1,
+                                    borderColor: colors.neutral200,
+                                    marginBottom: spacingY._6,
+                                    maxHeight: verticalScale(168),
+                                    overflow: "hidden",
+                                }}
+                            >
+                                <ScrollView keyboardShouldPersistTaps="always" nestedScrollEnabled>
+                                    {mentionState.candidates.map((m: any) => {
+                                        const mid = String(m._id || m.id);
+                                        return (
+                                            <TouchableOpacity
+                                                key={mid}
+                                                onPress={() => handleInsertMention(m)}
+                                                activeOpacity={0.75}
+                                                style={{
+                                                    flexDirection: "row",
+                                                    alignItems: "center",
+                                                    gap: scale(8),
+                                                    paddingHorizontal: scale(12),
+                                                    paddingVertical: verticalScale(8),
+                                                    borderBottomWidth: StyleSheet.hairlineWidth,
+                                                    borderBottomColor: colors.neutral200,
+                                                }}
+                                            >
+                                                <Avatar size={26} uri={m.avatar || null} />
+                                                <Typo size={13} fontWeight="700" color={colors.neutral900} style={{ flex: 1 }} textProps={{ numberOfLines: 1 }}>
+                                                    {m.name}
+                                                </Typo>
+                                                <Typo size={11} fontWeight="600" color={colors.primaryDark}>
+                                                    @{String(m.name || "").trim().replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_.-]/g, "")}
+                                                </Typo>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </ScrollView>
+                            </View>
+                        )}
                         {selectedFile && (
                             <FilePreviewBar
                                 file={selectedFile}
@@ -4828,7 +5203,8 @@ const Conversation = () => {
                         {showAttachOptions && (
                             <AttachmentOptions
                                 onPickImage={onPickImage}
-                                onPickGif={() => { setShowAttachOptions(false); setShowGifModal(true); }}
+                                onPickGif={() => { setShowAttachOptions(false); setGifModalInitialTab("gifs"); setShowGifModal(true); }}
+                                onPickSticker={() => { setShowAttachOptions(false); setGifModalInitialTab("stickers"); setShowGifModal(true); }}
                                 onPickFile={onPickFile}
                                 onCreatePoll={() => { setShowAttachOptions(false); setShowPollModal(true); }}
                                 onSchedule={() => { setShowAttachOptions(false); setShowScheduleModal(true); }}
@@ -4948,12 +5324,16 @@ const Conversation = () => {
 
                                     <Input
                                         value={message}
-                                        onChangeText={handleMessageChange}
+                                        onChangeText={(txt) => {
+                                            setComposerCursor(txt.length);
+                                            handleMessageChange(txt);
+                                        }}
                                         onFocus={() => {
                                             if (showAttachOptions) setShowAttachOptions(false);
                                         }}
                                         onSelectionChange={(e) => {
                                             composerSelectionRef.current = e.nativeEvent.selection;
+                                            setComposerCursor(e.nativeEvent.selection.end);
                                         }}
                                         multiline
                                         maxLength={4000}
@@ -5117,6 +5497,64 @@ const Conversation = () => {
                                         </View>
                                     </TouchableOpacity>
 
+                                    {/* ── Anonymous poll toggle ── */}
+                                    <TouchableOpacity
+                                        style={pollModalStyles.toggleRow}
+                                        onPress={() => {
+                                            hapticTap("medium");
+                                            setPollIsAnonymous(prev => !prev);
+                                        }}
+                                        activeOpacity={0.7}
+                                    >
+                                        <View style={pollModalStyles.toggleInfo}>
+                                            <Typo size={14} fontWeight="600" color={colors.neutral800}>Anonymous Poll</Typo>
+                                            <Typo size={12} color={colors.neutral500}>Hide voter identities from everyone</Typo>
+                                        </View>
+                                        <View style={[pollModalStyles.toggle, pollIsAnonymous && pollModalStyles.toggleActive]}>
+                                            <View style={[pollModalStyles.toggleDot, pollIsAnonymous && pollModalStyles.toggleDotActive]} />
+                                        </View>
+                                    </TouchableOpacity>
+
+                                    {/* ── Auto-close timer selector ── */}
+                                    <View style={{ marginBottom: spacingY._15 }}>
+                                        <Typo size={13} fontWeight="700" color={colors.neutral700} style={{ marginBottom: spacingY._8 }}>
+                                            Auto-Close Timer
+                                        </Typo>
+                                        <View style={{ flexDirection: "row", gap: scale(8) }}>
+                                            {[
+                                                { hours: 0, label: "None" },
+                                                { hours: 1, label: "1h" },
+                                                { hours: 24, label: "24h" },
+                                                { hours: 168, label: "7d" },
+                                            ].map((opt) => {
+                                                const active = pollEndsInHours === opt.hours;
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={opt.hours}
+                                                        onPress={() => {
+                                                            hapticTap("light");
+                                                            setPollEndsInHours(opt.hours);
+                                                        }}
+                                                        activeOpacity={0.75}
+                                                        style={{
+                                                            flex: 1,
+                                                            paddingVertical: verticalScale(8),
+                                                            borderRadius: radius.full,
+                                                            alignItems: "center",
+                                                            backgroundColor: active ? colors.primary : colors.neutral100,
+                                                            borderWidth: 1,
+                                                            borderColor: active ? colors.primaryDark : colors.neutral200,
+                                                        }}
+                                                    >
+                                                        <Typo size={12.5} fontWeight={active ? "800" : "600"} color={active ? colors.black : colors.neutral700}>
+                                                            {opt.label}
+                                                        </Typo>
+                                                    </TouchableOpacity>
+                                                );
+                                            })}
+                                        </View>
+                                    </View>
+
                                     {/* ── Create button ── */}
                                     <TouchableOpacity
                                         style={pollModalStyles.createBtn}
@@ -5167,6 +5605,16 @@ const Conversation = () => {
                 onRemoveMember={handleRemoveMember}
                 onLeaveGroup={handleLeaveGroup}
                 onClose={() => setGroupInfoVisible(false)}
+            />
+
+            <ReportContentModal
+                visible={!!reportModalTarget}
+                onClose={() => setReportModalTarget(null)}
+                targetType={reportModalTarget?.targetType || "message"}
+                targetUserId={reportModalTarget?.targetUserId}
+                targetMessageId={reportModalTarget?.targetMessageId}
+                targetConversationId={reportModalTarget?.targetConversationId}
+                targetLabel={reportModalTarget?.targetLabel}
             />
 
             {/* ── Chat Wallpaper & Theme Modal ── */}
@@ -5225,7 +5673,9 @@ const Conversation = () => {
 
             <GifPickerModal
                 visible={showGifModal}
+                initialTab={gifModalInitialTab}
                 onSelectGif={handleSendGif}
+                onSelectSticker={handleSendSticker}
                 onClose={() => setShowGifModal(false)}
             />
 

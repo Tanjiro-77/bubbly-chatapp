@@ -1,5 +1,6 @@
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
-import React from 'react';
+import React, { useRef, useEffect } from 'react';
+import { Swipeable } from 'react-native-gesture-handler';
 import { colors, radius, spacingX, spacingY } from "../constants/theme";
 import Avatar from "./Avatar";
 import Typo from "./Typo";
@@ -87,9 +88,22 @@ const ConversationItem = ({
     isSelectionMode = false,
     isSelected = false,
     onToggleSelect,
+    isArchived = false,
+    onSwipePin,
+    onSwipeToggleRead,
+    onSwipeMute,
+    onSwipeArchive,
+    openSwipeRef,
 }: ConversationListItemProps & { searchQuery?: string; nickname?: string; folderTag?: ChatFolderTag }) => {
 
     const { user: currentUser } = useAuth();
+    const swipeRef = useRef<Swipeable | null>(null);
+
+    useEffect(() => {
+        if (isSelectionMode) {
+            swipeRef.current?.close();
+        }
+    }, [isSelectionMode]);
 
     const lastMessage: any = item.lastMessage;
     const isDirect = item.type === 'direct';
@@ -157,27 +171,113 @@ const ConversationItem = ({
 
     const lastMessageDate = formatConversationRowDate(lastMessage?.createdAt);
     const lastMessageContent = getLastMessageContent();
+    const isPinned = Boolean((item as any).isPinned);
 
-    return (
-        <View>
+    const closeSelf = () => {
+        swipeRef.current?.close();
+        if (openSwipeRef?.current?.id === item._id) {
+            openSwipeRef.current = null;
+        }
+    };
+
+    const renderLeftActions = () => (
+        <View style={styles.swipeActionsRow}>
             <TouchableOpacity
-                style={[
-                    styles.conversationItem,
-                    hasUnread && styles.conversationItemUnread,
-                    isSelected && { backgroundColor: "rgba(245, 158, 11, 0.14)" },
-                ]}
+                style={[styles.swipeActionBtn, { backgroundColor: "#f59e0b" }]}
+                activeOpacity={0.85}
                 onPress={() => {
-                    if (isSelectionMode) {
-                        hapticTap("light");
-                        onToggleSelect?.(item._id);
-                        return;
-                    }
-                    openConversation();
+                    hapticTap("rigid");
+                    closeSelf();
+                    onSwipePin?.(item);
                 }}
-                onLongPress={handleLongPress}
-                delayLongPress={300}
-                activeOpacity={0.7}
             >
+                <Icons.PushPin size={18} color={colors.white} weight="fill" />
+                <Typo size={10.5} fontWeight="700" color={colors.white}>
+                    {isPinned ? "Unpin" : "Pin"}
+                </Typo>
+            </TouchableOpacity>
+            <TouchableOpacity
+                style={[styles.swipeActionBtn, { backgroundColor: "#0284c7" }]}
+                activeOpacity={0.85}
+                onPress={() => {
+                    hapticTap("medium");
+                    closeSelf();
+                    onSwipeToggleRead?.(item);
+                }}
+            >
+                {hasUnread ? (
+                    <Icons.EnvelopeOpen size={18} color={colors.white} weight="fill" />
+                ) : (
+                    <Icons.EnvelopeSimple size={18} color={colors.white} weight="fill" />
+                )}
+                <Typo size={10.5} fontWeight="700" color={colors.white}>
+                    {hasUnread ? "Read" : "Unread"}
+                </Typo>
+            </TouchableOpacity>
+        </View>
+    );
+
+    const renderRightActions = () => (
+        <View style={styles.swipeActionsRow}>
+            <TouchableOpacity
+                style={[styles.swipeActionBtn, { backgroundColor: "#64748b" }]}
+                activeOpacity={0.85}
+                onPress={() => {
+                    hapticTap("medium");
+                    closeSelf();
+                    onSwipeMute?.(item);
+                }}
+            >
+                {item.isMuted ? (
+                    <Icons.Bell size={18} color={colors.white} weight="fill" />
+                ) : (
+                    <Icons.BellSlash size={18} color={colors.white} weight="fill" />
+                )}
+                <Typo size={10.5} fontWeight="700" color={colors.white}>
+                    {item.isMuted ? "Unmute" : "Mute"}
+                </Typo>
+            </TouchableOpacity>
+            <TouchableOpacity
+                style={[styles.swipeActionBtn, { backgroundColor: "#7c3aed" }]}
+                activeOpacity={0.85}
+                onPress={() => {
+                    hapticTap("medium");
+                    closeSelf();
+                    onSwipeArchive?.(item);
+                }}
+            >
+                <Icons.Archive size={18} color={colors.white} weight="fill" />
+                <Typo size={10.5} fontWeight="700" color={colors.white}>
+                    {isArchived ? "Unarchive" : "Archive"}
+                </Typo>
+            </TouchableOpacity>
+        </View>
+    );
+
+    const rowCard = (
+        <TouchableOpacity
+            style={[
+                styles.conversationItem,
+                hasUnread && styles.conversationItemUnread,
+                isSelected && { backgroundColor: "rgba(245, 158, 11, 0.14)" },
+            ]}
+            onPress={() => {
+                if (openSwipeRef?.current) {
+                    openSwipeRef.current.close();
+                    openSwipeRef.current = null;
+                    return;
+                }
+                if (isSelectionMode) {
+                    hapticTap("light");
+                    onToggleSelect?.(item._id);
+                    return;
+                }
+                openConversation();
+            }}
+            onLongPress={handleLongPress}
+            delayLongPress={300}
+            activeOpacity={0.7}
+        >
                 {isSelectionMode && (
                     <View
                         style={{
@@ -346,6 +446,46 @@ const ConversationItem = ({
                     </View>
                 </View>
             </TouchableOpacity>
+    );
+
+    return (
+        <View>
+            {isSelectionMode ? (
+                rowCard
+            ) : (
+                <Swipeable
+                    ref={swipeRef}
+                    enabled={!isSelectionMode}
+                    friction={2}
+                    leftThreshold={36}
+                    rightThreshold={36}
+                    overshootLeft={false}
+                    overshootRight={false}
+                    activeOffsetX={[-18, 18]}
+                    failOffsetY={[-12, 12]}
+                    renderLeftActions={renderLeftActions}
+                    renderRightActions={renderRightActions}
+                    onSwipeableWillOpen={() => {
+                        hapticTap("light");
+                        if (openSwipeRef?.current && openSwipeRef.current.id !== item._id) {
+                            openSwipeRef.current.close();
+                        }
+                        if (openSwipeRef) {
+                            openSwipeRef.current = {
+                                id: item._id,
+                                close: () => swipeRef.current?.close(),
+                            };
+                        }
+                    }}
+                    onSwipeableClose={() => {
+                        if (openSwipeRef?.current?.id === item._id) {
+                            openSwipeRef.current = null;
+                        }
+                    }}
+                >
+                    {rowCard}
+                </Swipeable>
+            )}
 
             {showDivider && (
                 <View style={styles.divider} />
@@ -379,12 +519,26 @@ export default React.memo(ConversationItem, (prev, next) => {
         prev.nickname === next.nickname &&
         prev.folderTag === next.folderTag &&
         prev.isSelectionMode === next.isSelectionMode &&
-        prev.isSelected === next.isSelected
+        prev.isSelected === next.isSelected &&
+        prev.isArchived === next.isArchived
     );
 });
 
 const styles = StyleSheet.create({
+    swipeActionsRow: {
+        flexDirection: "row",
+        alignItems: "stretch",
+        marginVertical: verticalScale(1),
+    },
+    swipeActionBtn: {
+        width: scale(68),
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 3,
+        paddingHorizontal: 4,
+    },
     conversationItem: {
+        backgroundColor: colors.white,
         flexDirection: "row",
         alignItems: "center",
         gap: spacingX._12,

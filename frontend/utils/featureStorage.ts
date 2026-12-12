@@ -2,7 +2,7 @@
  * frontend/utils/featureStorage.ts
  *
  * Persistent local storage, event pub/sub, and rich card codecs
- * for Bubbly v4.2.1 flagship features with offline & backward compatibility.
+ * for Bydrop v4.2.1 flagship features with offline & backward compatibility.
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -66,7 +66,7 @@ export const DEFAULT_QUICK_REPLIES: QuickReplyTemplate[] = [
     { id: "qr_omw", trigger: "omw", text: "On my way! Be there soon 🏃", isDefault: true },
     { id: "qr_busy", trigger: "busy", text: "In a focus block right now, I'll message back shortly 👍", isDefault: true },
     { id: "qr_thx", trigger: "thx", text: "Thank you so much! Really appreciate it 🙏", isDefault: true },
-    { id: "qr_call", trigger: "call", text: "Free for a quick Bubbly call?", isDefault: true },
+    { id: "qr_call", trigger: "call", text: "Free for a quick Bydrop call?", isDefault: true },
     { id: "qr_meet", trigger: "meet", text: "Let's sync up at 5:00 PM today 📅", isDefault: true },
 ];
 
@@ -322,7 +322,7 @@ export const STATUS_PRESETS: { emoji: string; text: string }[] = [
     { emoji: "💼", text: "Deep work" },
     { emoji: "🎧", text: "Listening to music" },
     { emoji: "☕", text: "Coffee break" },
-    { emoji: "🚀", text: "Shipping Bubbly" },
+    { emoji: "🚀", text: "Shipping Bydrop" },
     { emoji: "🌙", text: "Winding down" },
     { emoji: "✈️", text: "Traveling" },
 ];
@@ -544,13 +544,22 @@ export interface BubblyWyrPayload {
     optionB: string;
 }
 
-const GAME_PREFIX = "[BUBBLY_GAME]";
-const COUNTDOWN_PREFIX = "[BUBBLY_COUNTDOWN]";
-const CHECKLIST_PREFIX = "[BUBBLY_CHECKLIST]";
-const SPLIT_PREFIX = "[BUBBLY_SPLIT]";
-const DOODLE_PREFIX = "[BUBBLY_DOODLE]";
-const EVENT_PREFIX = "[BUBBLY_EVENT]";
-const WYR_PREFIX = "[BUBBLY_WYR]";
+const GAME_PREFIX = "[BYDROP_GAME]";
+const COUNTDOWN_PREFIX = "[BYDROP_COUNTDOWN]";
+const CHECKLIST_PREFIX = "[BYDROP_CHECKLIST]";
+const SPLIT_PREFIX = "[BYDROP_SPLIT]";
+const DOODLE_PREFIX = "[BYDROP_DOODLE]";
+const EVENT_PREFIX = "[BYDROP_EVENT]";
+const WYR_PREFIX = "[BYDROP_WYR]";
+
+// Legacy prefixes for backward compatibility with existing messages
+const LEGACY_GAME_PREFIX = "[BUBBLY_GAME]";
+const LEGACY_COUNTDOWN_PREFIX = "[BUBBLY_COUNTDOWN]";
+const LEGACY_CHECKLIST_PREFIX = "[BUBBLY_CHECKLIST]";
+const LEGACY_SPLIT_PREFIX = "[BUBBLY_SPLIT]";
+const LEGACY_DOODLE_PREFIX = "[BUBBLY_DOODLE]";
+const LEGACY_EVENT_PREFIX = "[BUBBLY_EVENT]";
+const LEGACY_WYR_PREFIX = "[BUBBLY_WYR]";
 
 export function encodeGameCard(payload: BubblyGamePayload): string {
     return `🎮 ${payload.title}: ${payload.result}\n${GAME_PREFIX}${JSON.stringify(payload)}`;
@@ -591,22 +600,44 @@ export type ParsedRichCard =
     | null;
 
 export function parseBubblyCard(content?: string | null): ParsedRichCard {
-    if (!content || typeof content !== "string" || !content.includes("[BUBBLY_")) return null;
+    if (!content || typeof content !== "string" || (!content.includes("[BYDROP_") && !content.includes("[BUBBLY_"))) return null;
     try {
         const gameIdx = content.indexOf(GAME_PREFIX);
         if (gameIdx !== -1) {
             const data = JSON.parse(content.slice(gameIdx + GAME_PREFIX.length));
             if (data?.kind && data?.result) return { kind: "game", data };
         }
+        // Check legacy format for backward compatibility
+        if (gameIdx === -1) {
+            const legacyGameIdx = content.indexOf(LEGACY_GAME_PREFIX);
+            if (legacyGameIdx !== -1) {
+                const data = JSON.parse(content.slice(legacyGameIdx + LEGACY_GAME_PREFIX.length));
+                if (data?.kind && data?.result) return { kind: "game", data };
+            }
+        }
         const cdIdx = content.indexOf(COUNTDOWN_PREFIX);
         if (cdIdx !== -1) {
             const data = JSON.parse(content.slice(cdIdx + COUNTDOWN_PREFIX.length));
             if (data?.title && data?.targetIso) return { kind: "countdown", data };
         }
+        if (cdIdx === -1) {
+            const legacyCdIdx = content.indexOf(LEGACY_COUNTDOWN_PREFIX);
+            if (legacyCdIdx !== -1) {
+                const data = JSON.parse(content.slice(legacyCdIdx + LEGACY_COUNTDOWN_PREFIX.length));
+                if (data?.title && data?.targetIso) return { kind: "countdown", data };
+            }
+        }
         const clIdx = content.indexOf(CHECKLIST_PREFIX);
         if (clIdx !== -1) {
             const data = JSON.parse(content.slice(clIdx + CHECKLIST_PREFIX.length));
             if (data?.title && Array.isArray(data?.items)) return { kind: "checklist", data };
+        }
+        if (clIdx === -1) {
+            const legacyClIdx = content.indexOf(LEGACY_CHECKLIST_PREFIX);
+            if (legacyClIdx !== -1) {
+                const data = JSON.parse(content.slice(legacyClIdx + LEGACY_CHECKLIST_PREFIX.length));
+                if (data?.title && Array.isArray(data?.items)) return { kind: "checklist", data };
+            }
         }
         const spIdx = content.indexOf(SPLIT_PREFIX);
         if (spIdx !== -1) {
@@ -615,20 +646,50 @@ export function parseBubblyCard(content?: string | null): ParsedRichCard {
                 return { kind: "split", data };
             }
         }
+        if (spIdx === -1) {
+            const legacySpIdx = content.indexOf(LEGACY_SPLIT_PREFIX);
+            if (legacySpIdx !== -1) {
+                const data = JSON.parse(content.slice(legacySpIdx + LEGACY_SPLIT_PREFIX.length));
+                if (data?.title && typeof data?.totalAmount === "number" && Array.isArray(data?.participants)) {
+                    return { kind: "split", data };
+                }
+            }
+        }
         const ddIdx = content.indexOf(DOODLE_PREFIX);
         if (ddIdx !== -1) {
             const data = JSON.parse(content.slice(ddIdx + DOODLE_PREFIX.length));
             if (Array.isArray(data?.strokes)) return { kind: "doodle", data };
+        }
+        if (ddIdx === -1) {
+            const legacyDdIdx = content.indexOf(LEGACY_DOODLE_PREFIX);
+            if (legacyDdIdx !== -1) {
+                const data = JSON.parse(content.slice(legacyDdIdx + LEGACY_DOODLE_PREFIX.length));
+                if (Array.isArray(data?.strokes)) return { kind: "doodle", data };
+            }
         }
         const evIdx = content.indexOf(EVENT_PREFIX);
         if (evIdx !== -1) {
             const data = JSON.parse(content.slice(evIdx + EVENT_PREFIX.length));
             if (data?.title && data?.whenIso) return { kind: "event", data };
         }
+        if (evIdx === -1) {
+            const legacyEvIdx = content.indexOf(LEGACY_EVENT_PREFIX);
+            if (legacyEvIdx !== -1) {
+                const data = JSON.parse(content.slice(legacyEvIdx + LEGACY_EVENT_PREFIX.length));
+                if (data?.title && data?.whenIso) return { kind: "event", data };
+            }
+        }
         const wyrIdx = content.indexOf(WYR_PREFIX);
         if (wyrIdx !== -1) {
             const data = JSON.parse(content.slice(wyrIdx + WYR_PREFIX.length));
             if (data?.optionA && data?.optionB) return { kind: "wyr", data };
+        }
+        if (wyrIdx === -1) {
+            const legacyWyrIdx = content.indexOf(LEGACY_WYR_PREFIX);
+            if (legacyWyrIdx !== -1) {
+                const data = JSON.parse(content.slice(legacyWyrIdx + LEGACY_WYR_PREFIX.length));
+                if (data?.optionA && data?.optionB) return { kind: "wyr", data };
+            }
         }
     } catch {}
     return null;
@@ -1157,7 +1218,7 @@ export async function exportLocalPreferencesSnapshot(): Promise<string> {
     return JSON.stringify(
         {
             exportedAt: new Date().toISOString(),
-            app: "Bubbly v4.2.1",
+            app: "Bydrop v4.2.1",
             bio,
             appearance,
             privacyShield,

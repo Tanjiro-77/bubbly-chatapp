@@ -1,7 +1,7 @@
 /**
  * frontend/services/soundService.ts
  *
- * Centralized audio & ringtone engine for Bubbly:
+ * Centralized audio & ringtone engine for Bydrop:
  * - Manages the 4 user-selectable incoming call ringtones (persisted locally & synced to backend).
  * - Maps each ringtone to its dedicated immutable Android NotificationChannel ID & sound filename
  *   so closed/killed-app call pushes play the exact selected ringtone.
@@ -13,6 +13,7 @@ import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AudioPlayer, createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import { API_URL } from "../constants";
+import { getAuthToken } from "../utils/secureStore";
 
 export type IncomingRingtoneId =
     | "incoming_call"
@@ -36,7 +37,7 @@ export const OUTGOING_CALL_SOUND_ASSET = require("../assets/audio/outgoing_call.
 export const INCOMING_RINGTONES: IncomingRingtoneOption[] = [
     {
         id: "incoming_call",
-        label: "Classic Bubbly",
+        label: "Classic Bydrop",
         subtitle: "Warm flagship ringtone",
         channelId: "calls_ringtone_1",
         soundFile: "incoming_call.mp3",
@@ -121,7 +122,7 @@ export async function syncCallRingtoneToBackend(
     authToken?: string | null
 ): Promise<void> {
     try {
-        const jwt = authToken || (await AsyncStorage.getItem("token"));
+        const jwt = authToken || (await getAuthToken());
         if (!jwt) return;
 
         await fetch(`${API_URL}/api/user/call-ringtone`, {

@@ -281,9 +281,11 @@ describe("Cross-stack Bug Fixes Regression Tests", () => {
 
     test("deleteMessage clears checklist and callMeta alongside content and attachments", async () => {
         const origFindById = Message.findById;
+        const origConvExists = Conversation.exists;
         const origConvUpdate = Conversation.findOneAndUpdate;
         cleanups.push(() => {
             (Message as any).findById = origFindById;
+            (Conversation as any).exists = origConvExists;
             (Conversation as any).findOneAndUpdate = origConvUpdate;
         });
 
@@ -300,6 +302,7 @@ describe("Cross-stack Bug Fixes Regression Tests", () => {
             async save() {},
         };
         (Message as any).findById = async () => msgDoc;
+        (Conversation as any).exists = async () => ({ _id: "507f1f77bcf86cd799439013" });
         (Conversation as any).findOneAndUpdate = () => ({
             select: () => ({
                 populate: () => ({

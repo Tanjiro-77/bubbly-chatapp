@@ -4,6 +4,9 @@ import { AuthRequest } from "../middleware/auth";
 import AppErrorReport from "../modals/AppErrorReport";
 import User from "../modals/User";
 import { uploadImageToCloudinary } from "../services/cloudinary.service";
+import { isAllowedCloudinaryUrl, stripHtmlTags } from "../utils/sanitize";
+import { checkRateLimit } from "../utils/rateLimit";
+import { safeLogError } from "../utils/logger";
 
 /**
  * Middleware ensuring only moderators can inspect or triage global bug reports
@@ -14,9 +17,17 @@ export async function requireModerator(req: AuthRequest, res: Response, next: Ne
             res.status(401).json({ success: false, msg: "Unauthorized" });
             return;
         }
-        const user = await User.findById(req.userId).select("isModerator").lean();
-        if (!user?.isModerator) {
+        const user = await User.findById(req.userId).select("isModerator isDeleted").lean();
+        if (!user || (user as any).isDeleted || !user.isModerator) {
             res.status(403).json({ success: false, msg: "Forbidden: Moderator access required" });
+            return;
+        }
+        const allowlist = (process.env.ADMIN_USER_IDS || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        if (allowlist.length > 0 && !allowlist.includes(req.userId.toString())) {
+            res.status(403).json({ success: false, msg: "Forbidden: Admin allowlist required" });
             return;
         }
         next();
@@ -53,21 +64,28 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
         const allowedCategories = ["crash", "ui_glitch", "network", "audio_call", "auth", "other"] as const;
         const safeType = allowedTypes.includes(type) ? type : "bug_report";
         const safeCategory = allowedCategories.includes(category) ? category : "other";
-        const safeTitle = title.trim().slice(0, 300);
-        const safeDescription = description.trim().slice(0, 5000);
+        const safeTitle = stripHtmlTags(title, 300);
+        const safeDescription = stripHtmlTags(description, 5000);
+        if (!safeTitle || !safeDescription) {
+            res.status(400).json({ success: false, msg: "Valid title and description are required." });
+            return;
+        }
 
         let screenshotUrl: string | undefined = undefined;
 
-        // If a screenshot was attached as base64 data URI, upload it to Cloudinary
+        // If a screenshot was attached as base64 data URI, rate-limit Cloudinary uploads & validate before uploading
         if (screenshotBase64 && typeof screenshotBase64 === "string" && screenshotBase64.startsWith("data:image/")) {
-            try {
-                screenshotUrl = await uploadImageToCloudinary(screenshotBase64, "bubbly_error_reports");
-            } catch (uploadErr) {
-                console.warn("Could not upload screenshot to Cloudinary, saving report without image:", uploadErr);
+            const uploadBucketKey = `cloudinary_report:${req.userId || req.ip || "anon"}`;
+            if (checkRateLimit(uploadBucketKey, 5, 60 * 60 * 1000)) {
+                try {
+                    const uploaded = await uploadImageToCloudinary(screenshotBase64, "bydrop_error_reports");
+                    if (uploaded) screenshotUrl = uploaded;
+                } catch {
+                    // Ignore invalid/oversized image and save report without screenshot
+                }
             }
-        } else if (screenshotBase64 && typeof screenshotBase64 === "string" && /^https:\/\//i.test(screenshotBase64)) {
-            // Only accept secure https URLs; reject anything else (file://, http://, etc.)
-            screenshotUrl = screenshotBase64;
+        } else if (screenshotBase64 && typeof screenshotBase64 === "string" && isAllowedCloudinaryUrl(screenshotBase64)) {
+            screenshotUrl = screenshotBase64.trim();
         }
 
         const report = await AppErrorReport.create({
@@ -83,7 +101,7 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
             status: "open",
         });
 
-        console.log(`[Error Telemetry] New report registered (#${report._id}): "${report.title}" [${report.type}]`);
+        console.log(`[Error Telemetry] New report registered (#${report._id}) [${report.type}]`);
 
         res.status(201).json({
             success: true,
@@ -91,11 +109,10 @@ export async function submitErrorReport(req: AuthRequest, res: Response): Promis
             reportId: report._id,
         });
     } catch (error: any) {
-        console.error("Error submitting bug report:", error);
+        safeLogError("Error submitting bug report:", error);
         res.status(500).json({
             success: false,
             msg: "Failed to submit error report.",
-            error: error?.message,
         });
     }
 }
@@ -133,11 +150,10 @@ export async function getErrorReports(req: AuthRequest, res: Response): Promise<
             totalPages: Math.ceil(total / limitNum),
         });
     } catch (error: any) {
-        console.error("Error fetching error reports:", error);
+        safeLogError("Error fetching error reports:", error);
         res.status(500).json({
             success: false,
             msg: "Failed to fetch error reports.",
-            error: error?.message,
         });
     }
 }
@@ -186,11 +202,10 @@ export async function updateReportStatus(req: AuthRequest, res: Response): Promi
             report,
         });
     } catch (error: any) {
-        console.error("Error updating report status:", error);
+        safeLogError("Error updating report status:", error);
         res.status(500).json({
             success: false,
             msg: "Failed to update report status.",
-            error: error?.message,
         });
     }
 }

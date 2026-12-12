@@ -4,11 +4,12 @@ import Conversation from "../modals/Conversation";
 import Message from "../modals/Message";
 import User from "../modals/User";
 import { bumpConversationForMessage, createAndBroadcastMessage, emitUnreadCountUpdates } from "../services/messageService";
+import { assertRateLimit } from "../utils/rateLimit";
 import { formatMessagePayload, maskAnonymousPoll } from "../utils/messageFormat";
 import { sendMessagePushNotifications } from "../services/pushNotificationService";
 import { areBlocked, canSendInGroup, filterBlockedDirect, sanitizeLastSeen } from "../utils/permissions";
 import SavedMessage from "../modals/SavedMessage";
-import { userRoom } from "./io";
+import { getIO, userRoom } from "./io";
 
 function sanitizeLastMessage(lastMessage: any) {
     if (!lastMessage) return lastMessage;
@@ -190,6 +191,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
     socket.on("newConversation", async (data) => {
         try {
             const userId = socket.data.userId;
+            if (userId) assertRateLimit(`conv:${userId}`, 15, 60_000);
             if (!data || (data.type !== "direct" && data.type !== "group")) {
                 socket.emit("newConversation", { success: false, msg: "Invalid conversation type" });
                 return;
@@ -268,10 +270,26 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 }
             }
 
-            const existingUsersCount = await User.countDocuments({ _id: { $in: uniqueParticipants } });
-            if (existingUsersCount !== uniqueParticipants.length) {
+            const validUsers = await User.find({
+                _id: { $in: uniqueParticipants },
+                isDeleted: { $ne: true },
+            }).select("_id blockedUsers").lean();
+            if (validUsers.length !== uniqueParticipants.length) {
                 socket.emit("newConversation", { success: false, msg: "One or more participants do not exist" });
                 return;
+            }
+            if (data.type === "group") {
+                const creatorDoc = validUsers.find((u: any) => u._id.toString() === userId.toString());
+                const creatorBlocked = new Set((creatorDoc?.blockedUsers || []).map((id: any) => id.toString()));
+                for (const u of validUsers) {
+                    const uid = u._id.toString();
+                    if (uid === userId.toString()) continue;
+                    const blockedCreator = ((u as any).blockedUsers || []).some((id: any) => id.toString() === userId.toString());
+                    if (creatorBlocked.has(uid) || blockedCreator) {
+                        socket.emit("newConversation", { success: false, msg: "Cannot add a blocked user to a group" });
+                        return;
+                    }
+                }
             }
 
             const conversation = await Conversation.create({
@@ -565,6 +583,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
         try {
             const userId = socket.data.userId;
             if (!userId || !data?.conversationId || !isValidObjectId(data.conversationId)) return;
+            assertRateLimit(`typing:${userId}`, 30, 10_000);
             const isMember = await isConversationMember(socket, data.conversationId, userId);
             if (!isMember) return;
 
@@ -610,6 +629,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
     }) => {
         try {
             const userId = socket.data.userId;
+            if (userId) assertRateLimit(`react:${userId}`, 30, 10_000);
             if (!data?.conversationId || !isValidObjectId(data.conversationId) || !data?.messageId || !isValidObjectId(data.messageId)) {
                 socket.emit("reactToMessage", { success: false, msg: "Invalid message or conversation" });
                 return;
@@ -628,9 +648,13 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 socket.emit("reactToMessage", { success: false, msg: "Not a member" });
                 return;
             }
+            if (await filterBlockedDirect(conversation, userId)) {
+                socket.emit("reactToMessage", { success: false, msg: "Cannot react in blocked conversation" });
+                return;
+            }
 
             const message = await Message.findById(data.messageId);
-            if (!message) {
+            if (!message || message.isDeleted) {
                 socket.emit("reactToMessage", { success: false, msg: "Message not found" });
                 return;
             }
@@ -687,6 +711,11 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             const message = await Message.findById(data.messageId);
             if (!message) {
                 socket.emit("deleteMessage", { success: false, msg: "Message not found" });
+                return;
+            }
+            const isMember = await Conversation.exists({ _id: message.conversationId, participants: userId });
+            if (!isMember) {
+                socket.emit("deleteMessage", { success: false, msg: "Not a member of this conversation" });
                 return;
             }
             if (message.senderId.toString() !== userId.toString()) {
@@ -776,6 +805,19 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             const message = await Message.findById(data.messageId);
             if (!message) {
                 socket.emit("editMessage", { success: false, msg: "Message not found" });
+                return;
+            }
+            const conv = await Conversation.findOne({ _id: message.conversationId, participants: userId });
+            if (!conv) {
+                socket.emit("editMessage", { success: false, msg: "Not a member of this conversation" });
+                return;
+            }
+            if (await filterBlockedDirect(conv, userId)) {
+                socket.emit("editMessage", { success: false, msg: "Cannot edit in blocked conversation" });
+                return;
+            }
+            if (!canSendInGroup(conv, userId)) {
+                socket.emit("editMessage", { success: false, msg: "Only admins can edit messages in this group" });
                 return;
             }
             if (message.senderId.toString() !== userId.toString()) {
@@ -884,6 +926,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
         try {
             const senderId = socket.data.userId;
             if (!senderId) throw new Error("Unauthorized");
+            assertRateLimit(`poll:${senderId}`, 10, 60_000);
 
             if (!data?.conversationId || !isValidObjectId(data.conversationId)) {
                 throw new Error("Invalid conversation");
@@ -931,6 +974,10 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             if (data.endsAt) {
                 const d = new Date(data.endsAt);
                 if (Number.isNaN(d.getTime())) throw new Error("Invalid poll end time");
+                if (d.getTime() <= Date.now()) throw new Error("Poll end time must be in the future");
+                if (d.getTime() - Date.now() > 31 * 24 * 60 * 60 * 1000) {
+                    throw new Error("Poll duration cannot exceed 30 days");
+                }
                 parsedEndsAt = d;
             }
             const expiresAt = conversation.disappearingSeconds > 0
@@ -1044,10 +1091,24 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 message.poll.isClosed = true;
                 await message.save();
                 const closedPoll = (message.poll as any)?.toObject ? (message.poll as any).toObject() : message.poll;
-                io.to(data.conversationId).emit("pollUpdated", {
-                    success: true,
-                    data: { messageId: data.messageId, conversationId: data.conversationId, poll: closedPoll },
-                });
+                if (closedPoll?.isAnonymous) {
+                    const convParticipants = await Conversation.findById(data.conversationId).select("participants").lean();
+                    (convParticipants?.participants || []).forEach((pid: any) => {
+                        io.to(userRoom(pid.toString())).emit("pollUpdated", {
+                            success: true,
+                            data: {
+                                messageId: data.messageId,
+                                conversationId: data.conversationId,
+                                poll: maskAnonymousPoll(closedPoll, pid.toString()),
+                            },
+                        });
+                    });
+                } else {
+                    io.to(data.conversationId).emit("pollUpdated", {
+                        success: true,
+                        data: { messageId: data.messageId, conversationId: data.conversationId, poll: closedPoll },
+                    });
+                }
                 throw new Error("Poll has ended");
             }
 
@@ -1307,6 +1368,14 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 success: true,
                 data: { messageId: data.messageId, conversationId: actualConvId, isSaved },
             });
+
+            // Broadcast to conversation room for other participants to sync starred status
+            // Clients filter by checking starredBy !== currentUserId (each user filters to only see their own star state)
+            const io = getIO();
+            io.to(actualConvId).emit("messageStarred", {
+                success: true,
+                data: { messageId: data.messageId, conversationId: actualConvId, isSaved, starredBy: userId },
+            });
         } catch (error: any) {
             console.log("toggleStarMessage error:", error);
             socket.emit("toggleStarMessage", { success: false, msg: "Failed to toggle star" });
@@ -1348,10 +1417,20 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
 
             const starNow = new Date();
             const formatted = slice
-                .filter((s: any) => s.messageId && !s.messageId.isDeleted && (!s.messageId.expiresAt || new Date(s.messageId.expiresAt) > starNow))
+                .filter((s: any) => {
+                    if (!s.messageId || s.messageId.isDeleted) return false;
+                    if (s.messageId.expiresAt && new Date(s.messageId.expiresAt) <= starNow) return false;
+                    if (s.conversationId?.participants && Array.isArray(s.conversationId.participants)) {
+                        return s.conversationId.participants.some(
+                            (p: any) => (p?._id ? p._id.toString() : p?.toString?.()) === userId.toString()
+                        );
+                    }
+                    return true;
+                })
                 .map((s: any) => ({
                     savedId: s._id?.toString() || "",
                     savedAt: s.createdAt,
+                    note: typeof s.note === "string" ? s.note : "",
                     conversationId: (s.conversationId?._id ? s.conversationId._id.toString() : s.conversationId?.toString() || s.messageId?.conversationId?.toString()) || "",
                     conversation: s.conversationId?._id ? {
                         id: s.conversationId._id.toString(),
@@ -1528,6 +1607,7 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 socket.emit("forwardMessage", { success: false, msg: "Unauthorized" });
                 return;
             }
+            assertRateLimit(`forward:${senderId}`, 10, 60_000);
 
             if (!Array.isArray(data.targetConversationIds) || data.targetConversationIds.length === 0) {
                 socket.emit("forwardMessage", { success: false, msg: "No recipient conversations provided" });
@@ -1545,6 +1625,10 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 socket.emit("forwardMessage", { success: false, msg: "Message not found or cannot be forwarded" });
                 return;
             }
+            if ((original as any).isEncrypted) {
+                socket.emit("forwardMessage", { success: false, msg: "Encrypted messages must be re-encrypted client-side before forwarding" });
+                return;
+            }
 
             // IDOR fix: Ensure requester is a member of the source message's conversation
             const sourceConv = await Conversation.exists({
@@ -1556,8 +1640,16 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
                 return;
             }
 
+            const uniqueTargets = Array.from(
+                new Set(data.targetConversationIds.map((id) => String(id)).filter((id) => isValidObjectId(id)))
+            ).slice(0, 20);
+            if (uniqueTargets.length === 0) {
+                socket.emit("forwardMessage", { success: false, msg: "No valid target conversations" });
+                return;
+            }
+
             const results = await Promise.allSettled(
-                data.targetConversationIds.map((targetId) =>
+                uniqueTargets.map((targetId) =>
                     createAndBroadcastMessage({
                         conversationId: targetId,
                         senderId,
@@ -1804,6 +1896,144 @@ export function registerChatEvents(io: SocketIOServer, socket: Socket) {
             });
         } catch (error) {
             console.log("toggleChecklistItem error:", error);
+        }
+    });
+
+    // ── Live Cross-User Interactive Rich Card State Sync (E2EE opaque keys) ──
+    socket.on("interactRichCard", async (data: {
+        messageId: string;
+        conversationId: string;
+        cardKind: "checklist" | "split" | "event" | "wyr";
+        actionKey?: string;
+        value?: boolean | string;
+    }) => {
+        try {
+            const userId = socket.data.userId;
+            if (!userId) return;
+            assertRateLimit(`card:${userId}`, 40, 10_000);
+
+            if (
+                !data?.messageId ||
+                !isValidObjectId(data.messageId) ||
+                !data?.conversationId ||
+                !isValidObjectId(data.conversationId)
+            ) {
+                socket.emit("interactRichCard", { success: false, msg: "Invalid card reference" });
+                return;
+            }
+
+            const conv = await Conversation.findOne({
+                _id: data.conversationId,
+                participants: userId,
+            })
+                .select("type participants")
+                .lean();
+            if (!conv) {
+                socket.emit("interactRichCard", { success: false, msg: "Not a member of this conversation" });
+                return;
+            }
+            if (await filterBlockedDirect(conv, userId)) {
+                socket.emit("interactRichCard", { success: false, msg: "Action unavailable" });
+                return;
+            }
+
+            const msg = await Message.findOne({
+                _id: data.messageId,
+                conversationId: data.conversationId,
+                isDeleted: { $ne: true },
+            }).select("_id cardState");
+            if (!msg) {
+                socket.emit("interactRichCard", { success: false, msg: "Message not found" });
+                return;
+            }
+
+            let setField = "";
+            let setValue: boolean | string;
+
+            if (data.cardKind === "checklist") {
+                const key = String(data.actionKey ?? "").trim();
+                if (!/^\d{1,2}$/.test(key) || Number(key) > 25) {
+                    socket.emit("interactRichCard", { success: false, msg: "Invalid checklist item index" });
+                    return;
+                }
+                setField = `cardState.checklistCompleted.${key}`;
+                setValue = Boolean(data.value);
+            } else if (data.cardKind === "split") {
+                const key = String(data.actionKey ?? "").trim();
+                if (!/^[a-zA-Z0-9_-]{1,32}$/.test(key)) {
+                    socket.emit("interactRichCard", { success: false, msg: "Invalid split participant key" });
+                    return;
+                }
+                setField = `cardState.splitPaid.${key}`;
+                setValue = Boolean(data.value);
+            } else if (data.cardKind === "event") {
+                const choice = String(data.value ?? "");
+                if (!["going", "maybe", "declined"].includes(choice)) {
+                    socket.emit("interactRichCard", { success: false, msg: "Invalid RSVP choice" });
+                    return;
+                }
+                // Key strictly by authenticated userId to prevent vote/RSVP spoofing
+                setField = `cardState.eventRsvp.${userId.toString()}`;
+                setValue = choice;
+            } else if (data.cardKind === "wyr") {
+                const pick = String(data.value ?? "");
+                if (pick !== "A" && pick !== "B") {
+                    socket.emit("interactRichCard", { success: false, msg: "Invalid vote option" });
+                    return;
+                }
+                // Key strictly by authenticated userId to allow 1 switchable vote per user
+                setField = `cardState.wyrVotes.${userId.toString()}`;
+                setValue = pick;
+            } else {
+                socket.emit("interactRichCard", { success: false, msg: "Unsupported card kind" });
+                return;
+            }
+
+            const updated = await Message.findByIdAndUpdate(
+                data.messageId,
+                { $set: { [setField]: setValue } },
+                { new: true }
+            )
+                .select("cardState")
+                .lean();
+
+            const rawState: any = (updated as any)?.cardState || {};
+            const cardState = {
+                checklistCompleted:
+                    rawState.checklistCompleted instanceof Map
+                        ? Object.fromEntries(rawState.checklistCompleted.entries())
+                        : rawState.checklistCompleted || {},
+                splitPaid:
+                    rawState.splitPaid instanceof Map
+                        ? Object.fromEntries(rawState.splitPaid.entries())
+                        : rawState.splitPaid || {},
+                eventRsvp:
+                    rawState.eventRsvp instanceof Map
+                        ? Object.fromEntries(rawState.eventRsvp.entries())
+                        : rawState.eventRsvp || {},
+                wyrVotes:
+                    rawState.wyrVotes instanceof Map
+                        ? Object.fromEntries(rawState.wyrVotes.entries())
+                        : rawState.wyrVotes || {},
+            };
+
+            io.to(data.conversationId).emit("richCardUpdated", {
+                success: true,
+                data: {
+                    messageId: data.messageId,
+                    conversationId: data.conversationId,
+                    cardState,
+                },
+            });
+            socket.emit("interactRichCard", {
+                success: true,
+                data: { messageId: data.messageId, cardState },
+            });
+        } catch (error: any) {
+            socket.emit("interactRichCard", {
+                success: false,
+                msg: error?.message || "Failed to update card",
+            });
         }
     });
 

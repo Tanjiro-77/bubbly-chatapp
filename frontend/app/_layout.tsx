@@ -1,4 +1,5 @@
 import { StyleSheet, Platform } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import React, { useEffect, useRef, useState } from 'react'
 import { Stack, useRootNavigationState, useRouter, useSegments } from "expo-router"
 import { SafeAreaProvider } from 'react-native-safe-area-context'
@@ -11,6 +12,7 @@ import AppErrorBoundary from '../components/ErrorBoundary';
 import { BubblyAlertHost } from '../components/BubblyAlert';
 import { AppLockGate } from '../components/AppLockGate';
 import { ContactCompletionModal } from '../components/ContactCompletionModal';
+import { RestoreBackupModal } from '../components/SettingsSecurityModals';
 import { RealtimeNotifier } from '../components/RealtimeNotifier';
 import { initHapticStrength } from '../utils/haptics';
 import { initIncomingRingtone } from '../services/soundService';
@@ -358,18 +360,21 @@ const RootLayout = () => {
     }, []);
 
     return (
-        <SafeAreaProvider>
-            <AppErrorBoundary>
-                <AuthProvider>
-                    <StackLayout />
-                    <NavigationGuard />
-                    <RealtimeNotifier />
-                    <AppLockGate />
-                    <ContactCompletionModal />
-                    <BubblyAlertHost />
-                </AuthProvider>
-            </AppErrorBoundary>
-        </SafeAreaProvider>
+        <GestureHandlerRootView style={{ flex: 1 }}>
+            <SafeAreaProvider>
+                <AppErrorBoundary>
+                    <AuthProvider>
+                        <StackLayout />
+                        <NavigationGuard />
+                        <RealtimeNotifier />
+                        <AppLockGate />
+                        <ContactCompletionModal />
+                        <RestoreBackupModal />
+                        <BubblyAlertHost />
+                    </AuthProvider>
+                </AppErrorBoundary>
+            </SafeAreaProvider>
+        </GestureHandlerRootView>
     );
 };
 

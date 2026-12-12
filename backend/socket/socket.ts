@@ -13,16 +13,29 @@ import User from "../modals/User";
 import Call from "../modals/Call";
 import { setIO, userRoom } from "./io";
 import { sanitizeLastSeen } from "../utils/permissions";
+import { verifyUserSessionActive } from "../middleware/auth";
+import { getAllowedOrigins } from "../config/env";
+import { hasDangerousKeys } from "../utils/sanitize";
 
 dotenv.config();
 
 export function intializeSocket(server: any): SocketIOServer {
-    const allowedOrigins = process.env.ALLOWED_ORIGINS
-        ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())
+    const origins = getAllowedOrigins();
+    const isProd = process.env.NODE_ENV === "production";
+    const allowedOriginSetting: any = origins.length > 0 && !origins.includes("*")
+        ? (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+              if (!origin || origins.includes(origin)) {
+                  cb(null, true);
+              } else {
+                  cb(new Error("CORS origin not allowed"), false);
+              }
+          }
+        : isProd
+        ? false
         : "*";
 
     const io = new SocketIOServer(server, {
-        cors: { origin: allowedOrigins },
+        cors: { origin: allowedOriginSetting },
         pingTimeout: 20000,
         pingInterval: 25000,
         maxHttpBufferSize: 1e7,
@@ -51,22 +64,47 @@ export function intializeSocket(server: any): SocketIOServer {
             return next(new Error("Authentication error: server misconfigured"));
         }
 
-        jwt.verify(token, secret, { algorithms: ["HS256"], ignoreExpiration: true }, (err: any, decoded: any) => {
+        jwt.verify(token, secret, { algorithms: ["HS256"] }, async (err: any, decoded: any) => {
             if (err || !decoded?.user?.id) {
-                return next(new Error("Authentication error: invalid token"));
+                return next(new Error("Authentication error: invalid or expired token"));
+            }
+            const tokenVersion =
+                typeof decoded.tokenVersion === "number"
+                    ? decoded.tokenVersion
+                    : typeof decoded.user.tokenVersion === "number"
+                    ? decoded.user.tokenVersion
+                    : 0;
+            try {
+                const check = await verifyUserSessionActive(decoded.user.id, tokenVersion);
+                if (!check.ok) {
+                    return next(new Error(`Authentication error: ${check.msg}`));
+                }
+            } catch {
+                return next(new Error("Authentication error: session check failed"));
             }
             let userData = decoded.user;
-            socket.data = { ...userData, userId: userData.id };
+            socket.data = { ...userData, userId: userData.id, tokenVersion };
             next();
         });
     });
 
     io.on('connection', async (socket: Socket) => {
         const userId = socket.data.userId;
-        console.log(`User connected: ${userId}, username: ${socket.data.name}`);
+        console.log(`User connected: ${userId}`);
 
         socket.join(userRoom(userId));
         clearDisconnectTimersForUser(userId);
+
+        // Reject any Socket.IO payload containing MongoDB '$' operators or prototype-pollution keys
+        socket.use((packet, next) => {
+            const eventName = packet[0];
+            const args = packet.slice(1);
+            if (args.some((arg) => hasDangerousKeys(arg))) {
+                socket.emit(String(eventName), { success: false, msg: "Invalid payload parameters" });
+                return;
+            }
+            next();
+        });
 
         registerUserEvents(io, socket);
         registerChatEvents(io, socket);

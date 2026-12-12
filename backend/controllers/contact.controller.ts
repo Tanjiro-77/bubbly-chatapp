@@ -28,7 +28,7 @@ export const getLast10Digits = (phone: string): string => {
 };
 
 /**
- * Sync phone contacts against registered Bubbly users.
+ * Sync phone contacts against registered Bydrop users.
  * POST /api/contacts/sync
  */
 export const syncContacts = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -77,18 +77,30 @@ export const syncContacts = async (req: AuthRequest, res: Response): Promise<voi
             phoneNumber: { $regex: `${l10}$` }
         }));
 
-        // Find matching registered users (excluding the requester)
+        const me = req.userId
+            ? await User.findById(req.userId).select("blockedUsers").lean()
+            : null;
+        const myBlockedSet = new Set((me?.blockedUsers || []).map((id: any) => id.toString()));
+
+        // Find matching registered non-deleted users (excluding the requester & blocked pairs)
         const matchedUsers = await User.find({
             _id: { $ne: req.userId },
+            isDeleted: { $ne: true },
             $or: [
                 { phoneNumber: { $in: cleanedArray } },
                 ...regexConditions,
             ],
         })
-        .select("_id name avatar email phoneNumber isOnline lastSeen")
+        .select("_id name avatar email phoneNumber blockedUsers")
         .lean();
 
-        const formatted = matchedUsers.map(u => ({
+        const visibleUsers = matchedUsers.filter((u: any) => {
+            const uid = u._id.toString();
+            if (myBlockedSet.has(uid)) return false;
+            return !(u.blockedUsers || []).some((id: any) => id.toString() === String(req.userId));
+        });
+
+        const formatted = visibleUsers.map(u => ({
             id: u._id.toString(),
             _id: u._id.toString(),
             name: u.name,
@@ -149,7 +161,7 @@ export const updatePhoneNumber = async (req: AuthRequest, res: Response): Promis
         });
 
         if (existingPhone) {
-            res.status(400).json({ success: false, msg: "This phone number is already linked to another Bubbly account" });
+            res.status(400).json({ success: false, msg: "This phone number is already linked to another Bydrop account" });
             return;
         }
 
@@ -159,7 +171,7 @@ export const updatePhoneNumber = async (req: AuthRequest, res: Response): Promis
                 email: { $eq: normalizedEmail },
             });
             if (existingEmail) {
-                res.status(400).json({ success: false, msg: "This email address is already linked to another Bubbly account" });
+                res.status(400).json({ success: false, msg: "This email address is already linked to another Bydrop account" });
                 return;
             }
         }
@@ -197,7 +209,7 @@ export const updatePhoneNumber = async (req: AuthRequest, res: Response): Promis
 };
 
 /**
- * Find a registered Bubbly user by exact phone number (WhatsApp-style direct lookup).
+ * Find a registered Bydrop user by exact phone number (WhatsApp-style direct lookup).
  * POST /api/contacts/find
  */
 export const findUserByPhone = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -220,15 +232,28 @@ export const findUserByPhone = async (req: AuthRequest, res: Response): Promise<
             conditions.push({ phoneNumber: { $regex: `${l10}$` } });
         }
 
-        const user = await User.findOne({
-            _id: { $ne: req.userId },
-            $or: conditions,
-        })
-            .select("_id name avatar email phoneNumber isOnline lastSeen")
-            .lean();
+        const [me, user] = await Promise.all([
+            req.userId ? User.findById(req.userId).select("blockedUsers").lean() : Promise.resolve(null),
+            User.findOne({
+                _id: { $ne: req.userId },
+                isDeleted: { $ne: true },
+                $or: conditions,
+            })
+                .select("_id name avatar email phoneNumber blockedUsers")
+                .lean(),
+        ]);
 
-        if (!user) {
-            res.status(404).json({ success: false, msg: "No Bubbly account found with this phone number" });
+        const isBlocked = Boolean(
+            user &&
+            req.userId &&
+            (
+                (me?.blockedUsers || []).some((id: any) => id.toString() === user._id.toString()) ||
+                ((user as any).blockedUsers || []).some((id: any) => id.toString() === String(req.userId))
+            )
+        );
+
+        if (!user || isBlocked) {
+            res.status(404).json({ success: false, msg: "No Bydrop account found with this phone number" });
             return;
         }
 

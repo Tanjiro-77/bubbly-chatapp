@@ -51,7 +51,7 @@ const CompleteProfileScreen = () => {
             hapticTap("error");
             BubblyAlert.alert(
                 "Phone Number Required",
-                "Please enter a valid phone number (7 to 18 digits) so contacts on Bubbly can find you."
+                "Please enter a valid phone number (7 to 18 digits) so contacts on Bydrop can find you."
             );
             return;
         }
@@ -130,10 +130,10 @@ const CompleteProfileScreen = () => {
                             </Typo>
                             <Typo size={13.5} color={colors.neutral500} style={{ lineHeight: 20 }}>
                                 {missingPhone && !missingEmail
-                                    ? "You're signed in with email. Add your phone number so friends on Bubbly can discover you via contact sync."
+                                    ? "You're signed in with email. Add your phone number so friends on Bydrop can discover you via contact sync."
                                     : missingEmail && !missingPhone
                                     ? "You're signed in with your phone number. Add your email address to protect and sync your account."
-                                    : "Bubbly syncs contacts by phone number — never email alone. Add both your phone number and email so friends find you automatically."}
+                                    : "Bydrop syncs contacts by phone number — never email alone. Add both your phone number and email so friends find you automatically."}
                             </Typo>
                         </View>
 

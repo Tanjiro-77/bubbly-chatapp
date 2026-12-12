@@ -107,7 +107,7 @@ const Login = () => {
                                     Welcome Back
                                 </Typo>
                                 <Typo size={14} color={colors.neutral400} fontWeight="400">
-                                    Sign in to continue to Bubbly
+                                    Sign in to continue to Bydrop
                                 </Typo>
                             </View>
 

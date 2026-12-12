@@ -366,7 +366,7 @@ const SplashScreen = () => {
   const statusText = isReady
     ? "Real-time channel ready"
     : warmup.status === "bypassed"
-    ? "Continuing into Bubbly..."
+    ? "Continuing into Bydrop..."
     : elapsedSecs >= 4
     ? `Waking cloud server · ${elapsedSecs}s`
     : "Connecting live engine...";
@@ -509,7 +509,7 @@ const SplashScreen = () => {
         >
           <View style={styles.wordmarkRow}>
             <Text style={styles.brandTitle} maxFontSizeMultiplier={1.25} numberOfLines={1}>
-              BUBBLY
+              BYDROP
             </Text>
             <Animated.View
               style={[

@@ -14,8 +14,11 @@ const storySchema = new mongoose.Schema({
     },
     text: { type: String, default: "" },
     backgroundColor: { type: String, default: "#1c1917" },
+    gradientColors: { type: [String], default: [] },
     mediaUrl: { type: String, default: "" },
     fontStyle: { type: String, default: "classic" },
+    textAlign: { type: String, enum: ["left", "center", "right"], default: "center" },
+    fontSizeMode: { type: String, enum: ["small", "medium", "large"], default: "medium" },
     sticker: { type: String, default: "" },
     viewers: [
         {

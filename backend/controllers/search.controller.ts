@@ -228,7 +228,7 @@ export async function translateText(req: AuthRequest, res: Response) {
 
         res.json({ success: true, data: { translatedText, cached: false } });
     } catch (error: any) {
-        console.error("translateText error:", error?.message || error);
-        res.status(500).json({ success: false, msg: error.name === "AbortError" ? "Translation request timed out" : (error.message || "Translation failed") });
+        console.error("translateText error:", error?.name === "AbortError" ? "Timeout" : "Translation failed");
+        res.status(500).json({ success: false, msg: error?.name === "AbortError" ? "Translation request timed out" : "Translation failed" });
     }
 }

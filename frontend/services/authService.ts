@@ -79,7 +79,6 @@ export const googleLogin = async (payload: {
         const response = await axios.post(`${API_URL}/auth/google`, payload, { timeout: AUTH_TIMEOUT_MS });
         return response.data;
     } catch (error: any) {
-        console.log("googleLogin error:", error?.response?.data || error.message);
         const msg = error?.response?.data?.msg || "Google login failed";
         throw new Error(msg);
     }

@@ -4,7 +4,8 @@ import { isValidObjectId } from "mongoose";
 import Conversation from "../modals/Conversation";
 import Message from "../modals/Message";
 import User from "../modals/User";
-import { getMembership } from "../utils/permissions";
+import { areBlocked, getMembership } from "../utils/permissions";
+import { assertRateLimit } from "../utils/rateLimit";
 import { createSystemMessage } from "../services/messageService";
 import { userRoom } from "./io";
 
@@ -126,11 +127,12 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
             );
 
             const foundUsers = candidateIds.length > 0
-                ? await User.find({ _id: { $in: candidateIds } }).select("_id name").lean()
+                ? await User.find({ _id: { $in: candidateIds }, isDeleted: { $ne: true } }).select("_id name").lean()
                 : [];
             const addedUsers: { id: string; name: string }[] = [];
             for (const user of foundUsers) {
                 const uid = user._id.toString();
+                if (await areBlocked(userId, uid)) continue;
                 conversation.participants.push(uid as any);
                 if (!unreadSet.has(uid)) {
                     conversation.unreadCounts.push({ userId: uid as any, count: 0 });
@@ -302,9 +304,37 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
         }
     });
 
+    socket.on("getGroupInvite", async (data: { conversationId: string }) => {
+        try {
+            const userId = socket.data.userId;
+            if (!userId) return;
+            assertRateLimit(`invite-read:${userId}`, 20, 60_000);
+            const { conversation, isMember, isAdmin } = await getMembership(data?.conversationId, userId);
+            if (!conversation || conversation.type !== "group" || !isMember) {
+                socket.emit("getGroupInvite", { success: false, msg: "Not a member of this group" });
+                return;
+            }
+            if (!conversation.inviteCode) {
+                conversation.inviteCode = crypto.randomBytes(6).toString("hex");
+                await conversation.save();
+            }
+            socket.emit("getGroupInvite", {
+                success: true,
+                data: {
+                    conversationId: conversation._id.toString(),
+                    inviteCode: conversation.inviteCode,
+                    isAdmin,
+                },
+            });
+        } catch (error: any) {
+            socket.emit("getGroupInvite", { success: false, msg: error?.message || "Failed to load group invite" });
+        }
+    });
+
     socket.on("regenerateInvite", async (data: { conversationId: string }) => {
         try {
             const userId = socket.data.userId;
+            if (userId) assertRateLimit(`invite-rot:${userId}`, 10, 60_000);
             const { conversation, isMember, isAdmin } = await getMembership(data?.conversationId, userId);
             if (!conversation || conversation.type !== "group" || !isMember || !isAdmin) {
                 socket.emit("regenerateInvite", { success: false, msg: "Only admins can manage invites" });
@@ -321,14 +351,24 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
     socket.on("joinByInvite", async (data: { inviteCode: string }) => {
         try {
             const userId = socket.data.userId;
+            if (userId) assertRateLimit(`invite-join:${userId}`, 12, 60_000);
             const inviteCode = typeof data?.inviteCode === "string" ? data.inviteCode.trim() : "";
-            if (!inviteCode) {
+            if (!inviteCode || !/^[a-f0-9]{12,32}$/i.test(inviteCode)) {
                 socket.emit("joinByInvite", { success: false, msg: "Invalid invite link" });
+                return;
+            }
+            const me = await User.findById(userId).select("_id isDeleted blockedUsers").lean();
+            if (!me || (me as any).isDeleted) {
+                socket.emit("joinByInvite", { success: false, msg: "Unauthorized" });
                 return;
             }
             const conversation = await Conversation.findOne({ inviteCode, type: "group" });
             if (!conversation) {
                 socket.emit("joinByInvite", { success: false, msg: "Invalid invite link" });
+                return;
+            }
+            if (conversation.createdBy && (await areBlocked(userId, conversation.createdBy.toString()))) {
+                socket.emit("joinByInvite", { success: false, msg: "Unable to join this group" });
                 return;
             }
             if (conversation.participants.some((p) => p.toString() === userId)) {
@@ -387,7 +427,7 @@ export function registerGroupEvents(io: SocketIOServer, socket: Socket) {
             })
                 .sort({ createdAt: -1 })
                 .limit(100)
-                .select("type attachement attachmentMeta content createdAt senderId")
+                .select("type attachement attachmentMeta content createdAt senderId isEncrypted e2ee")
                 .lean();
             socket.emit("getGroupMedia", { success: true, data: media });
         } catch (error: any) {

@@ -2,14 +2,14 @@ import * as Sentry from "@sentry/react-native";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import { API_URL, SENTRY_DSN } from "../constants";
 import { uploadFileToCloudinary } from "./imageService";
+import { getAuthToken } from "../utils/secureStore";
 
 const getAuthHeaders = async () => {
     try {
-        const token = await AsyncStorage.getItem("token");
+        const token = await getAuthToken();
         return token ? { Authorization: `Bearer ${token}` } : {};
     } catch {
         return {};
@@ -62,6 +62,33 @@ export const getDeviceDiagnostics = (currentRoute?: string): DeviceDiagnostics =
     };
 };
 
+export const scrubTelemetryText = (input: string): string => {
+    return input
+        .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+        .replace(/eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[REDACTED_JWT]")
+        .replace(/("?(?:password|secret|secretKey|token|apiKey|authorization|pin)"?\s*[:=]\s*)"[^"]*"/gi, '$1"[REDACTED]"')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[REDACTED_EMAIL]")
+        .replace(/\+?\d[\d\s\-()]{8,18}\d/g, "[REDACTED_PHONE]");
+};
+
+const scrubUnknown = (val: any, depth = 0): any => {
+    if (depth > 6 || val === null || val === undefined) return val;
+    if (typeof val === "string") return scrubTelemetryText(val);
+    if (Array.isArray(val)) return val.map((item) => scrubUnknown(item, depth + 1));
+    if (typeof val === "object") {
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(val)) {
+            if (/^(password|secret|secretKey|token|authToken|authorization|cookie|pin|e2ee|privateKey|email|phoneNumber)$/i.test(k)) {
+                out[k] = "[REDACTED]";
+            } else {
+                out[k] = scrubUnknown(v, depth + 1);
+            }
+        }
+        return out;
+    }
+    return val;
+};
+
 /**
  * Initialize Sentry Crash Reporting
  */
@@ -77,11 +104,11 @@ export const initSentry = () => {
         Sentry.init({
             dsn: SENTRY_DSN,
             debug: false,
+            sendDefaultPii: false,
             enableAutoSessionTracking: true,
-            tracesSampleRate: 1.0,
+            tracesSampleRate: 0.2,
             attachStacktrace: true,
             beforeSend(event) {
-                // Attach device diagnostics as tags/extra context
                 const diag = getDeviceDiagnostics();
                 event.tags = {
                     ...event.tags,
@@ -89,19 +116,37 @@ export const initSentry = () => {
                     device_model: diag.deviceModel,
                     os: diag.os,
                 };
+                if (event.user) {
+                    event.user = { id: event.user.id };
+                }
+                if (event.request?.headers) {
+                    event.request.headers = scrubUnknown(event.request.headers);
+                }
+                if (event.extra) {
+                    event.extra = scrubUnknown(event.extra);
+                }
+                if (Array.isArray(event.breadcrumbs)) {
+                    event.breadcrumbs = event.breadcrumbs.map((b) => ({
+                        ...b,
+                        message: typeof b.message === "string" ? scrubTelemetryText(b.message) : b.message,
+                        data: b.data ? scrubUnknown(b.data) : b.data,
+                    }));
+                }
+                if (event.message) {
+                    event.message = scrubTelemetryText(event.message);
+                }
                 return event;
             },
         });
 
         isSentryInitialized = true;
-        console.log("[Sentry] Sentry initialized successfully.");
     } catch (err) {
-        console.error("[Sentry] Failed to initialize Sentry:", err);
+        console.error("[Sentry] Failed to initialize Sentry:", err instanceof Error ? err.message : "init error");
     }
 };
 
 /**
- * Set user context in Sentry
+ * Set anonymized user context in Sentry (never send email or username PII)
  */
 export const setSentryUser = (user: { id?: string; _id?: string; name?: string; email?: string } | null) => {
     if (!isSentryInitialized) return;
@@ -112,11 +157,7 @@ export const setSentryUser = (user: { id?: string; _id?: string; name?: string; 
         }
 
         const userId = user._id || user.id || "anonymous";
-        Sentry.setUser({
-            id: userId,
-            username: user.name || "User",
-            email: user.email || undefined,
-        });
+        Sentry.setUser({ id: userId });
     } catch {
         // Ignore Sentry errors if SDK is inactive
     }
@@ -161,7 +202,7 @@ export const captureAppException = async (
 
         // 2. Dispatch to Backend DB
         const diagnostics = getDeviceDiagnostics(context?.currentRoute);
-        const title = context?.message || error?.message || "Unhandled App Exception";
+        const title = scrubTelemetryText(context?.message || error?.message || "Unhandled App Exception");
         let serializedError = "";
         if (!error?.stack) {
             if (typeof error === "string") {
@@ -174,7 +215,7 @@ export const captureAppException = async (
                 }
             }
         }
-        const stackTrace = error?.stack || serializedError;
+        const stackTrace = scrubTelemetryText(error?.stack || serializedError);
 
         const headers = await getAuthHeaders();
         await axios.post(
@@ -205,7 +246,7 @@ export const submitUserBugReport = async (input: BugReportInput): Promise<{ succ
         // Upload screenshot to Cloudinary if attached
         if (input.imageUri) {
             try {
-                const uploadRes = await uploadFileToCloudinary({ uri: input.imageUri }, "bubbly_user_bug_reports");
+                const uploadRes = await uploadFileToCloudinary({ uri: input.imageUri }, "bydrop_user_bug_reports");
                 if (uploadRes.success && uploadRes.data) {
                     uploadedImageUrl = uploadRes.data;
                 }
@@ -216,16 +257,14 @@ export const submitUserBugReport = async (input: BugReportInput): Promise<{ succ
 
         const diagnostics = getDeviceDiagnostics(input.currentRoute);
 
-        // 1. Send User Feedback to Sentry
+        // 1. Send User Feedback to Sentry (scrubbed of PII)
         if (isSentryInitialized) {
             try {
                 Sentry.captureFeedback({
-                    message: `[${input.category?.toUpperCase() || "BUG"}] ${input.title}\n\n${input.description}`,
-                    name: input.userName || "Bubbly User",
-                    email: input.userEmail || "user@bubbly.app",
+                    message: scrubTelemetryText(`[${input.category?.toUpperCase() || "BUG"}] ${input.title}\n\n${input.description}`),
                 });
             } catch (sentryFeedbackErr) {
-                console.warn("[ErrorReporter] Sentry feedback capture failed:", sentryFeedbackErr);
+                console.warn("[ErrorReporter] Sentry feedback capture failed:", sentryFeedbackErr instanceof Error ? sentryFeedbackErr.message : "error");
             }
         }
 

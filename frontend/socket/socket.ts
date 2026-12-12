@@ -1,6 +1,6 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { io, Socket } from 'socket.io-client';
 import { API_URL } from "../constants";
+import { getAuthToken } from "../utils/secureStore";
 
 let socket: Socket | null = null;
 let connectInFlight: Promise<Socket> | null = null;
@@ -57,7 +57,7 @@ export async function connectSocket(): Promise<Socket> {
     if (connectInFlight) return connectInFlight;
 
     connectInFlight = (async () => {
-        const token = await AsyncStorage.getItem("token");
+        const token = await getAuthToken();
 
         if (!token) {
             throw new Error("no token found. User must login first");

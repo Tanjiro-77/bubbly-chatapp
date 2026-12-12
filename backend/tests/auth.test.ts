@@ -25,7 +25,8 @@ describe("Authentication & Token Service", () => {
         assert.equal(decoded.user.name, user.name);
         assert.equal(decoded.user.email, user.email);
         assert.equal(decoded.user.avatar, user.avatar);
-        assert.equal(decoded.exp, undefined);
+        assert.equal(typeof decoded.exp, "number");
+        assert.equal(decoded.tokenVersion, 0);
     });
 
     test("rejects token with wrong secret or algorithm", () => {

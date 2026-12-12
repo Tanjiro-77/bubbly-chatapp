@@ -14,7 +14,13 @@ import {
     registerForPushNotificationsAsync,
     unregisterPushTokenAsync,
 } from "../services/notificationService";
-import { publishMyPublicKey } from "../utils/e2ee";
+import {
+    checkServerBackupAvailable,
+    hasLocalIdentityKey,
+    publishMyPublicKey,
+} from "../utils/e2ee";
+import { getAuthToken, storeAuthToken, removeAuthToken, runMigrations } from "../utils/secureStore";
+import { API_URL } from "../constants";
 
 
 export const AuthContext = createContext<AuthContextProps>({
@@ -35,15 +41,52 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [token, setToken] = useState<string | null>(null);
     const [user, setUser] = useState<UserProps | null>(null);
     const [isLoading, setIsLoading] = useState<boolean>(true);
+    const [needsKeyBackupRestore, setNeedsKeyBackupRestore] = useState<boolean>(false);
+
+    const hydrateE2EEKeysOrPromptRestore = useCallback(async (userId: string, authToken: string) => {
+        try {
+            const hasLocal = await hasLocalIdentityKey(userId);
+            if (hasLocal) {
+                setNeedsKeyBackupRestore(false);
+                await publishMyPublicKey(userId, authToken).catch(() => {});
+                return;
+            }
+            const hasServerBackup = await checkServerBackupAvailable(authToken);
+            if (hasServerBackup) {
+                setNeedsKeyBackupRestore(true);
+            } else {
+                setNeedsKeyBackupRestore(false);
+                await publishMyPublicKey(userId, authToken).catch(() => {});
+            }
+        } catch {
+            // ignore key hydration errors gracefully
+        }
+    }, []);
     const router = useRouter();
 
-    useEffect(() => {
-        loadToken();
-    }, []);
-
-    const loadToken = async () => {
+    const loadToken = useCallback(async () => {
         try {
-            const storedToken = await AsyncStorage.getItem("token");
+            // Run migrations first (non-blocking)
+            runMigrations().catch(() => {});
+
+            // Try SecureStore first (migrated tokens)
+            let storedToken = await getAuthToken();
+
+            // Fall back to AsyncStorage for non-migrated users
+            if (!storedToken) {
+                const legacyToken = await AsyncStorage.getItem("token");
+                if (legacyToken) {
+                    // Migrate on read
+                    try {
+                        const decoded = jwtDecode<DecodedTokenProps>(legacyToken);
+                        if (decoded?.user?.id) {
+                            await storeAuthToken(legacyToken, decoded.user.id);
+                            storedToken = legacyToken;
+                        }
+                    } catch {}
+                }
+            }
+
             if (storedToken) {
                 const decoded = jwtDecode<DecodedTokenProps>(storedToken);
                 if (decoded?.user?.id) {
@@ -52,17 +95,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     connectSocket().catch(() => {});
                     bootstrapAndSyncPreferences(storedToken, decoded.user.id).catch(() => {});
                     registerForPushNotificationsAsync(storedToken).catch(() => {});
-                    publishMyPublicKey(decoded.user.id, storedToken).catch(() => {});
+                    hydrateE2EEKeysOrPromptRestore(decoded.user.id, storedToken).catch(() => {});
                 } else {
-                    await AsyncStorage.removeItem('token');
+                    await removeAuthToken();
                 }
             }
-        } catch (error) {
-            console.log('failed to decode token:', error);
+        } catch {
+            // Do not log raw token decode errors
         } finally {
             setIsLoading(false);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        Promise.resolve().then(() => loadToken());
+    }, [loadToken]);
 
     const updateToken = useCallback(async (nextToken: string) => {
         if (!nextToken) return;
@@ -70,7 +117,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const decoded = jwtDecode<DecodedTokenProps>(nextToken);
             if (!decoded?.user?.id) return;
             setToken(nextToken);
-            await AsyncStorage.setItem("token", nextToken);
+            await storeAuthToken(nextToken, decoded.user.id);
             updateSocketAuth(nextToken);
             setUser(decoded.user);
         } catch (err) {
@@ -84,14 +131,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             throw new Error("Invalid session token");
         }
         setToken(authToken);
-        await AsyncStorage.setItem("token", authToken);
+        await storeAuthToken(authToken, decoded.user.id);
         updateSocketAuth(authToken);
         await markOnboardingCompleted();
         setUser(decoded.user);
         connectSocket().catch(() => {});
         bootstrapAndSyncPreferences(authToken, decoded.user.id).catch(() => {});
         registerForPushNotificationsAsync(authToken).catch(() => {});
-        publishMyPublicKey(decoded.user.id, authToken).catch(() => {});
+        hydrateE2EEKeysOrPromptRestore(decoded.user.id, authToken).catch(() => {});
         return decoded.user;
     }, []);
 
@@ -168,13 +215,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }, [establishAuthenticatedSession, routeAfterAuth]);
 
     const signOut = useCallback(async () => {
-        const currentToken = token;
+        const currentToken = token || (await getAuthToken().catch(() => null));
         setToken(null);
         setUser(null);
+        setNeedsKeyBackupRestore(false);
         clearMemoryChatCache();
         clearFeatureMemoryCache();
         await unregisterPushTokenAsync(currentToken).catch(() => {});
-        await AsyncStorage.removeItem('token');
+        if (currentToken) {
+            await fetch(`${API_URL}/auth/logout`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${currentToken}` },
+            }).catch(() => {});
+        }
+        await removeAuthToken();
         try {
             const keys = await AsyncStorage.getAllKeys();
             const sessionKeys = keys.filter(k =>
@@ -194,6 +248,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         } catch {}
     }, [token, router]);
 
+    const markKeyBackupRestored = useCallback(() => {
+        setNeedsKeyBackupRestore(false);
+    }, []);
+
+    const dismissKeyBackupRestore = useCallback(async (startFresh: boolean = false) => {
+        setNeedsKeyBackupRestore(false);
+        if (startFresh && user?.id) {
+            await publishMyPublicKey(user.id, token).catch(() => {});
+        }
+    }, [user?.id, token]);
+
     const value = useMemo<AuthContextProps>(() => ({
         token,
         user,
@@ -206,6 +271,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         signOut,
         updateToken,
         updateUserPhone,
+        needsKeyBackupRestore,
+        markKeyBackupRestored,
+        dismissKeyBackupRestore,
     }), [
         token,
         user,
@@ -218,6 +286,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         signOut,
         updateToken,
         updateUserPhone,
+        needsKeyBackupRestore,
+        markKeyBackupRestored,
+        dismissKeyBackupRestore,
     ]);
 
     return (

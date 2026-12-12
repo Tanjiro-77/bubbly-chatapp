@@ -6,6 +6,7 @@ import { getIO } from "../socket/io";
 import { assertRateLimit } from "../utils/rateLimit";
 import { canSendInGroup, filterBlockedDirect, getMembership } from "../utils/permissions";
 import { formatMessagePayload, inferMessageType, validateAttachment } from "../utils/messageFormat";
+import { isAllowedGiphyUrl, isAllowedHttpsUrl } from "../utils/sanitize";
 import { sendMessagePushNotifications } from "./pushNotificationService";
 
 export type SendMessageInput = {
@@ -124,11 +125,11 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
     }
 
     if (attachmentMeta) validateAttachment(attachmentMeta);
-    if (voiceUrl && typeof voiceUrl === "string" && !/^https?:\/\//i.test(voiceUrl.trim())) {
-        throw new Error("Invalid voice URL");
+    if (voiceUrl && typeof voiceUrl === "string" && !isAllowedHttpsUrl(voiceUrl)) {
+        throw new Error("Invalid voice URL (HTTPS required)");
     }
-    if (attachement && !attachmentMeta && typeof attachement === "string" && !/^https?:\/\//i.test(attachement.trim())) {
-        throw new Error("Invalid attachment URL");
+    if (attachement && !attachmentMeta && typeof attachement === "string" && !isAllowedHttpsUrl(attachement)) {
+        throw new Error("Invalid attachment URL (HTTPS required)");
     }
     if (typeof voiceDuration === "number" && (!Number.isFinite(voiceDuration) || voiceDuration < 0)) {
         throw new Error("Invalid voice duration");
@@ -152,6 +153,13 @@ export async function createAndBroadcastMessage(input: SendMessageInput) {
     const isEncrypted = Boolean(input.isEncrypted && input.e2ee?.ciphertext && input.e2ee?.iv);
     if (input.isEncrypted && !isEncrypted) {
         throw new Error("Encrypted message requires valid e2ee ciphertext and iv");
+    }
+    // Restrict any non-E2EE GIF URLs strictly to HTTPS *.giphy.com hosts
+    if (!isEncrypted && type === "gif") {
+        const gifUrl = String(attachement || attachmentMeta?.url || "").trim();
+        if (!gifUrl || !isAllowedGiphyUrl(gifUrl)) {
+            throw new Error("Non-encrypted GIF URLs must use HTTPS *.giphy.com");
+        }
     }
 
     if (typeof content === "string" && content.length > 5000) {

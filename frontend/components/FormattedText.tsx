@@ -210,6 +210,14 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
     );
 
     const handleOpenUrl = (url: string) => {
+        try {
+            const parsed = new URL(url.trim());
+            if (!["https:", "http:", "mailto:", "tel:"].includes(parsed.protocol.toLowerCase())) {
+                return;
+            }
+        } catch {
+            return;
+        }
         Linking.canOpenURL(url).then(supported => {
             if (supported) Linking.openURL(url).catch(() => {});
         }).catch(() => {});

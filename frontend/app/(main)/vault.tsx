@@ -30,21 +30,25 @@ import { hapticTap } from "../../utils/haptics";
 import { getConversations, isSocketConnected, onSocketConnectionChange } from "../../socket/socketEvents";
 import { useAuth } from "../../contexts/authContext";
 import { ConversationProps, ResponseProps } from "../../types";
+import { hasUserPin, storeUserPin, verifyUserPin } from "../../utils/secureStore";
 
-const PIN_STORAGE_KEY_PREFIX = "@bubbly_vault_pin";
 export const LOCKED_CHATS_KEY_PREFIX = "@bubbly_locked_chats";
+const MAX_VAULT_ATTEMPTS = 5;
+const VAULT_LOCKOUT_MS = 30_000;
 
 const VaultScreen = () => {
     const router = useRouter();
     const { user: currentUser } = useAuth();
-    const PIN_STORAGE_KEY = currentUser?.id ? `${PIN_STORAGE_KEY_PREFIX}_${currentUser.id}` : PIN_STORAGE_KEY_PREFIX;
+    const userIdKey = currentUser?.id || "default";
     const LOCKED_CHATS_KEY = currentUser?.id ? `${LOCKED_CHATS_KEY_PREFIX}_${currentUser.id}` : LOCKED_CHATS_KEY_PREFIX;
-    const [savedPin, setSavedPin] = useState<string | null>(null);
+    const [hasConfiguredPin, setHasConfiguredPin] = useState<boolean>(false);
     const [pinStage, setPinStage] = useState<"enter" | "setup_new" | "setup_confirm">("enter");
     const [firstSetupPin, setFirstSetupPin] = useState<string>("");
     const [currentPin, setCurrentPin] = useState<string>("");
     const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
     const [pinError, setPinError] = useState<string>("");
+    const [failedAttempts, setFailedAttempts] = useState<number>(0);
+    const [lockoutUntil, setLockoutUntil] = useState<number>(0);
 
     const [lockedChatIds, setLockedChatIds] = useState<string[]>([]);
     const [allConversations, setAllConversations] = useState<ConversationProps[]>([]);
@@ -54,23 +58,20 @@ const VaultScreen = () => {
         getNicknamesMap().then(setNicknames);
         const init = async () => {
             try {
-                const storedPin = await AsyncStorage.getItem(PIN_STORAGE_KEY);
-                const storedLocked = await AsyncStorage.getItem(LOCKED_CHATS_KEY);
+                const [pinExists, storedLocked] = await Promise.all([
+                    hasUserPin(userIdKey),
+                    AsyncStorage.getItem(LOCKED_CHATS_KEY),
+                ]);
                 if (storedLocked) {
                     try {
                         setLockedChatIds(JSON.parse(storedLocked));
                     } catch (_) { }
                 }
 
-                if (!storedPin) {
-                    setSavedPin(null);
-                    setPinStage("setup_new");
-                } else {
-                    setSavedPin(storedPin);
-                    setPinStage("enter");
-                }
+                setHasConfiguredPin(pinExists);
+                setPinStage(pinExists ? "enter" : "setup_new");
             } catch (_) {
-                setSavedPin(null);
+                setHasConfiguredPin(false);
                 setPinStage("setup_new");
             }
         };
@@ -95,24 +96,12 @@ const VaultScreen = () => {
             unsubConn();
             getConversations(convHandler, true);
         };
-    }, [PIN_STORAGE_KEY, LOCKED_CHATS_KEY]);
+    }, [userIdKey, LOCKED_CHATS_KEY]);
 
     // Filter conversations that are locked
     const lockedConversations = useMemo(() => {
         return allConversations.filter(c => lockedChatIds.includes(c._id));
     }, [allConversations, lockedChatIds]);
-
-    const handleDigitPress = (digit: string) => {
-        if (currentPin.length >= 4) return;
-        hapticTap("medium");
-        setPinError("");
-        const newPin = currentPin + digit;
-        setCurrentPin(newPin);
-
-        if (newPin.length === 4) {
-            handleCompletePin(newPin).catch(() => {});
-        }
-    };
 
     const handleBackspace = () => {
         hapticTap("light");
@@ -126,18 +115,36 @@ const VaultScreen = () => {
         setCurrentPin("");
     };
 
-    const handleCompletePin = async (pin: string) => {
+    const handleCompletePin = useCallback(async (pin: string) => {
         if (pinStage === "enter") {
-            if (pin === savedPin) {
+            const now = Date.now();
+            if (lockoutUntil > now) {
+                const secs = Math.ceil((lockoutUntil - now) / 1000);
+                setPinError(`Too many attempts. Wait ${secs}s.`);
+                setCurrentPin("");
+                return;
+            }
+            const valid = hasConfiguredPin && (await verifyUserPin(pin, userIdKey));
+            if (valid) {
                 hapticTap("celebration");
+                setFailedAttempts(0);
+                setLockoutUntil(0);
                 setTimeout(() => {
                     setIsUnlocked(true);
                     setCurrentPin("");
                 }, 100);
             } else {
                 hapticTap("error");
+                const nextFails = failedAttempts + 1;
+                setFailedAttempts(nextFails);
                 setTimeout(() => {
-                    setPinError("Incorrect PIN. Please try again.");
+                    if (nextFails >= MAX_VAULT_ATTEMPTS) {
+                        setLockoutUntil(Date.now() + VAULT_LOCKOUT_MS);
+                        setFailedAttempts(0);
+                        setPinError("Too many incorrect PINs. Locked for 30s.");
+                    } else {
+                        setPinError("Incorrect PIN. Please try again.");
+                    }
                     setCurrentPin("");
                 }, 150);
             }
@@ -151,14 +158,17 @@ const VaultScreen = () => {
         } else if (pinStage === "setup_confirm") {
             if (pin === firstSetupPin) {
                 try {
-                    await AsyncStorage.setItem(PIN_STORAGE_KEY, pin);
+                    await storeUserPin(pin, userIdKey);
                 } catch (_) {
                     hapticTap("error");
                     BubblyAlert.alert("Error", "Could not save Vault PIN. Please try again.");
                     return;
                 }
                 hapticTap("celebration");
-                setSavedPin(pin);
+                setHasConfiguredPin(true);
+                setFirstSetupPin("");
+                setFailedAttempts(0);
+                setLockoutUntil(0);
                 setTimeout(() => {
                     setIsUnlocked(true);
                     setCurrentPin("");
@@ -169,11 +179,24 @@ const VaultScreen = () => {
                 setTimeout(() => {
                     setPinError("PINs do not match. Please try again.");
                     setCurrentPin("");
+                    setFirstSetupPin("");
                     setPinStage("setup_new");
                 }, 150);
             }
         }
-    };
+    }, [failedAttempts, firstSetupPin, hasConfiguredPin, lockoutUntil, pinStage, userIdKey]);
+
+    const handleDigitPress = useCallback((digit: string) => {
+        if (currentPin.length >= 4) return;
+        hapticTap("medium");
+        setPinError("");
+        const newPin = currentPin + digit;
+        setCurrentPin(newPin);
+
+        if (newPin.length === 4) {
+            handleCompletePin(newPin).catch(() => {});
+        }
+    }, [currentPin, handleCompletePin]);
 
     const handleUnlockConversation = async (convId: string) => {
         hapticTap("medium");

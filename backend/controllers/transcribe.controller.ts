@@ -246,34 +246,40 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
             return;
         }
 
-        const { messageId, audioUrl } = (req.body ?? {}) as { messageId?: string; audioUrl?: string };
+        const { messageId } = (req.body ?? {}) as { messageId?: string; audioUrl?: string };
 
-        let messageDoc: any = null;
-        if (messageId && isValidObjectId(messageId)) {
-            messageDoc = await Message.findById(messageId).select("conversationId voiceUrl transcript isDeleted content");
-            if (!messageDoc) {
-                res.status(404).json({ success: false, msg: "Voice message not found" });
-                return;
-            }
-            const { isMember } = await getMembership(messageDoc.conversationId?.toString(), userId);
-            if (!isMember) {
-                res.status(403).json({ success: false, msg: "Forbidden" });
-                return;
-            }
-            if (messageDoc.isDeleted) {
-                res.status(400).json({ success: false, msg: "Message was deleted" });
-                return;
-            }
-            if (typeof messageDoc.transcript === "string" && messageDoc.transcript.trim()) {
-                res.json({
-                    success: true,
-                    data: { transcript: messageDoc.transcript.trim(), cached: true },
-                });
-                return;
-            }
+        if (!messageId || !isValidObjectId(messageId)) {
+            res.status(400).json({ success: false, msg: "Valid messageId is required" });
+            return;
         }
 
-        const targetUrl = String(messageDoc?.voiceUrl || audioUrl || "").trim();
+        const messageDoc = await Message.findById(messageId).select("conversationId voiceUrl transcript isDeleted isEncrypted content");
+        if (!messageDoc) {
+            res.status(404).json({ success: false, msg: "Voice message not found" });
+            return;
+        }
+        const { isMember } = await getMembership(messageDoc.conversationId?.toString(), userId);
+        if (!isMember) {
+            res.status(403).json({ success: false, msg: "Forbidden" });
+            return;
+        }
+        if (messageDoc.isDeleted) {
+            res.status(400).json({ success: false, msg: "Message was deleted" });
+            return;
+        }
+        if ((messageDoc as any).isEncrypted) {
+            res.status(400).json({ success: false, msg: "Encrypted voice messages cannot be transcribed on the server" });
+            return;
+        }
+        if (typeof messageDoc.transcript === "string" && messageDoc.transcript.trim()) {
+            res.json({
+                success: true,
+                data: { transcript: messageDoc.transcript.trim(), cached: true },
+            });
+            return;
+        }
+
+        const targetUrl = String(messageDoc.voiceUrl || "").trim();
         if (!targetUrl || !isAllowedAudioUrl(targetUrl)) {
             res.status(400).json({ success: false, msg: "A valid hosted Cloudinary voice URL is required" });
             return;
@@ -364,10 +370,10 @@ export async function transcribeAudio(req: AuthRequest, res: Response): Promise<
             data: { transcript: finalTranscript, cached: false, provider },
         });
     } catch (error: any) {
-        console.error("transcribeAudio error:", error?.message || error);
+        console.error("transcribeAudio error:", error?.name === "AbortError" ? "Timeout" : "Transcription failed");
         res.status(500).json({
             success: false,
-            msg: error?.name === "AbortError" ? "Transcription timed out" : (error?.message || "Transcription failed"),
+            msg: error?.name === "AbortError" ? "Transcription timed out" : "Transcription failed",
         });
     }
 }

@@ -9,13 +9,23 @@ import {
     ActivityIndicator,
 } from "react-native";
 import { BubblyAlert } from "../../components/BubblyAlert";
-import { useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Image } from "expo-image";
 import * as Icons from "phosphor-react-native";
 import { hapticTap } from "../../utils/haptics";
 import { useAuth } from "../../contexts/authContext";
 import { persistPreferencesPatch } from "../../services/preferencesService";
+import {
+    bytesToMbNumber,
+    clearRealAppCache,
+    computeRealStorageBreakdown,
+    DEFAULT_NETWORK_USAGE,
+    formatBytesCompact,
+    getNetworkUsageStats,
+    NetworkUsageStats,
+    RealStorageBreakdown,
+    resetNetworkUsageStats,
+} from "../../utils/storageMetrics";
 import ScreenWrapper from "../../components/ScreenWrapper";
 import Typo from "../../components/Typo";
 import BackButton from "../../components/BackButton";
@@ -45,44 +55,36 @@ const defaultPrefs: StoragePreferences = {
 };
 
 export default function StorageManagerScreen() {
-    const router = useRouter();
     const { user } = useAuth();
 
     const [prefs, setPrefs] = useState<StoragePreferences>(defaultPrefs);
     const [clearingCache, setClearingCache] = useState(false);
     const [cacheCleared, setCacheCleared] = useState(false);
-    const [localItemsCount, setLocalItemsCount] = useState(0);
-
-    const [storageData, setStorageData] = useState({
-        photos: 14.2,
-        audio: 6.4,
-        docs: 2.8,
-        cache: 8.6,
+    const [storageMetrics, setStorageMetrics] = useState<RealStorageBreakdown>({
+        photosBytes: 0,
+        audioBytes: 0,
+        docsBytes: 0,
+        cacheBytes: 0,
+        totalBytes: 0,
+        localKeysCount: 0,
+        clearableKeysCount: 0,
+        stickerCountBytes: 0,
     });
+    const [netStats, setNetStats] = useState<NetworkUsageStats>(DEFAULT_NETWORK_USAGE);
 
     const scanStorageMetrics = useCallback(async () => {
         try {
-            const keys = await AsyncStorage.getAllKeys();
-            const bubblyKeys = keys.filter((k) => k.startsWith("@bubbly_") || k.startsWith("bubbly_"));
-            const entries = bubblyKeys.length > 0 ? await AsyncStorage.multiGet(bubblyKeys) : [];
-            let notesBytes = 0;
-            let draftsBytes = 0;
-            let cacheBytes = 0;
-            for (const [k, v] of entries) {
-                const len = (v || "").length * 2;
-                if (k.includes("notes_")) notesBytes += len;
-                else if (k.includes("draft_") || k.includes("outbox_")) draftsBytes += len;
-                else cacheBytes += len;
+            const [breakdown, usage] = await Promise.all([
+                computeRealStorageBreakdown(),
+                getNetworkUsageStats(),
+            ]);
+            setStorageMetrics(breakdown);
+            setNetStats(usage);
+            if (breakdown.cacheBytes > 0) {
+                setCacheCleared(false);
             }
-            setLocalItemsCount(bubblyKeys.length);
-            setStorageData((prev) => ({
-                photos: prev.photos,
-                audio: Number((6.0 + notesBytes / (1024 * 1024)).toFixed(2)),
-                docs: Number((2.5 + draftsBytes / (1024 * 1024)).toFixed(2)),
-                cache: cacheCleared ? 0 : Number((8.2 + cacheBytes / (1024 * 1024)).toFixed(2)),
-            }));
         } catch {}
-    }, [cacheCleared]);
+    }, []);
 
     useEffect(() => {
         (async () => {
@@ -93,8 +95,13 @@ export default function StorageManagerScreen() {
                 }
             } catch (_) {}
         })();
-        scanStorageMetrics();
-    }, [scanStorageMetrics]);
+    }, []);
+
+    useFocusEffect(
+        useCallback(() => {
+            scanStorageMetrics();
+        }, [scanStorageMetrics])
+    );
 
     const updatePref = useCallback(async (key: keyof StoragePreferences, val: boolean) => {
         hapticTap("medium");
@@ -110,24 +117,15 @@ export default function StorageManagerScreen() {
         });
     }, [user?.id]);
 
-    const totalStorage = (
-        storageData.photos +
-        storageData.audio +
-        storageData.docs +
-        storageData.cache
-    ).toFixed(1);
+    const totalStorageMbText = bytesToMbNumber(storageMetrics.totalBytes).toFixed(2);
+    const totalCompactText = formatBytesCompact(storageMetrics.totalBytes);
 
     const handleClearCache = async () => {
-        if (storageData.cache === 0) {
-            hapticTap("light");
-            BubblyAlert.alert("Cache Already Clean", "There are no temporary cache files to delete right now.");
-            return;
-        }
         hapticTap("warning");
 
         BubblyAlert.alert(
             "Clear App Cache",
-            `This will remove ${storageData.cache.toFixed(1)} MB of cached preview files and temporary media. Your chat history and downloaded files will remain safe.`,
+            `This removes ${formatBytesCompact(storageMetrics.cacheBytes)} of temporary chat/image caches (${storageMetrics.clearableKeysCount} cache keys). Your SecureStore E2EE keys, drafts, stickers, and broadcast lists stay untouched.`,
             [
                 { text: "Cancel", style: "cancel" },
                 {
@@ -137,15 +135,13 @@ export default function StorageManagerScreen() {
                         setClearingCache(true);
                         try {
                             hapticTap("celebration");
-                            await Promise.all([
-                                Image.clearDiskCache?.().catch(() => false),
-                                Image.clearMemoryCache?.().catch(() => false),
-                                AsyncStorage.removeItem("@bubbly_silent_msg_ids_v1").catch(() => {}),
-                            ]);
-                            const freedMB = storageData.cache.toFixed(1);
-                            setStorageData((prev) => ({ ...prev, cache: 0 }));
+                            const { freedBytes } = await clearRealAppCache();
+                            await scanStorageMetrics();
                             setCacheCleared(true);
-                            BubblyAlert.alert("Storage Cleaned ✨", `Cleared image disk/memory caches & freed ${freedMB} MB!`);
+                            BubblyAlert.alert(
+                                "Storage Cleaned ✨",
+                                `Cleared temporary image & message caches (${formatBytesCompact(freedBytes)} freed).`
+                            );
                         } catch (_) {
                             hapticTap("error");
                             BubblyAlert.alert("Error", "Could not clear cache at this time.");
@@ -162,14 +158,17 @@ export default function StorageManagerScreen() {
         hapticTap("warning");
         BubblyAlert.alert(
             "Reset Network Statistics",
-            "Are you sure you want to reset all network and call counters?",
+            "Reset all tracked message, media, and call data counters to zero?",
             [
                 { text: "Cancel", style: "cancel" },
                 {
                     text: "Reset",
                     style: "destructive",
-                    onPress: () => {
+                    onPress: async () => {
                         hapticTap("heavy");
+                        const zeroed = await resetNetworkUsageStats();
+                        setNetStats(zeroed);
+                        await scanStorageMetrics();
                         BubblyAlert.alert("Statistics Reset", "All network usage counters have been reset to zero.");
                     },
                 },
@@ -178,11 +177,11 @@ export default function StorageManagerScreen() {
     };
 
     // Calculate percentage widths for distribution bar
-    const totalNum = parseFloat(totalStorage) || 1;
-    const pPhotos = (storageData.photos / totalNum) * 100;
-    const pAudio = (storageData.audio / totalNum) * 100;
-    const pDocs = (storageData.docs / totalNum) * 100;
-    const pCache = (storageData.cache / totalNum) * 100;
+    const totalNum = storageMetrics.totalBytes || 1;
+    const pPhotos = storageMetrics.totalBytes > 0 ? (storageMetrics.photosBytes / totalNum) * 100 : 0;
+    const pAudio = storageMetrics.totalBytes > 0 ? (storageMetrics.audioBytes / totalNum) * 100 : 0;
+    const pDocs = storageMetrics.totalBytes > 0 ? (storageMetrics.docsBytes / totalNum) * 100 : 0;
+    const pCache = storageMetrics.totalBytes > 0 ? (storageMetrics.cacheBytes / totalNum) * 100 : 0;
 
     return (
         <ScreenWrapper showPattern bgOpacity={0.4}>
@@ -205,14 +204,14 @@ export default function StorageManagerScreen() {
                         <View style={styles.cardTopRow}>
                             <View style={{ flex: 1, minWidth: 0 }}>
                                 <Typo size={12} fontWeight="600" color={colors.neutral400} textProps={{ numberOfLines: 1 }}>
-                                    TOTAL BUBBLY STORAGE · {localItemsCount} CACHED KEYS
+                                    LOCAL BYDROP STORAGE · {storageMetrics.localKeysCount} KEYS
                                 </Typo>
                                 <Typo size={28} fontWeight="800" color={colors.neutral900} style={{ marginTop: 2 }}>
-                                    {totalStorage} <Typo size={16} fontWeight="600" color={colors.neutral500}>MB</Typo>
+                                    {totalCompactText} <Typo size={13} fontWeight="600" color={colors.neutral500}>({totalStorageMbText} MB)</Typo>
                                 </Typo>
                             </View>
                             <TouchableOpacity
-                                style={[styles.cleanBtn, storageData.cache === 0 && styles.cleanBtnDisabled]}
+                                style={[styles.cleanBtn, cacheCleared && storageMetrics.cacheBytes === 0 && styles.cleanBtnDisabled]}
                                 onPress={handleClearCache}
                                 disabled={clearingCache}
                                 activeOpacity={0.8}
@@ -223,7 +222,7 @@ export default function StorageManagerScreen() {
                                     <>
                                         <Icons.Broom size={16} color={colors.black} weight="bold" />
                                         <Typo size={12.5} fontWeight="700" color={colors.black}>
-                                            {cacheCleared ? "Cleaned ✓" : "Clean Cache"}
+                                            {cacheCleared && storageMetrics.cacheBytes === 0 ? "Cleaned ✓" : "Clean Cache"}
                                         </Typo>
                                     </>
                                 )}
@@ -243,32 +242,32 @@ export default function StorageManagerScreen() {
                             <View style={styles.legendItem}>
                                 <View style={[styles.dot, { backgroundColor: colors.primary }]} />
                                 <View style={{ flex: 1 }}>
-                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Photos & Media</Typo>
-                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{storageData.photos.toFixed(1)} MB</Typo>
+                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Media & Stickers</Typo>
+                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(storageMetrics.photosBytes)}</Typo>
                                 </View>
                             </View>
 
                             <View style={styles.legendItem}>
                                 <View style={[styles.dot, { backgroundColor: colors.sky || "#0284c7" }]} />
                                 <View style={{ flex: 1 }}>
-                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Voice Notes</Typo>
-                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{storageData.audio.toFixed(1)} MB</Typo>
+                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Voice Cache</Typo>
+                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(storageMetrics.audioBytes)}</Typo>
                                 </View>
                             </View>
 
                             <View style={styles.legendItem}>
                                 <View style={[styles.dot, { backgroundColor: "#16a34a" }]} />
                                 <View style={{ flex: 1 }}>
-                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Documents</Typo>
-                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{storageData.docs.toFixed(1)} MB</Typo>
+                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Drafts & Data</Typo>
+                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(storageMetrics.docsBytes)}</Typo>
                                 </View>
                             </View>
 
                             <View style={styles.legendItem}>
                                 <View style={[styles.dot, { backgroundColor: "#a855f7" }]} />
                                 <View style={{ flex: 1 }}>
-                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Cache & Temp</Typo>
-                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{storageData.cache.toFixed(1)} MB</Typo>
+                                    <Typo size={11} color={colors.neutral400} fontWeight="600">Temp Caches</Typo>
+                                    <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(storageMetrics.cacheBytes)}</Typo>
                                 </View>
                             </View>
                         </View>
@@ -289,9 +288,11 @@ export default function StorageManagerScreen() {
                             </View>
                             <View style={{ flex: 1 }}>
                                 <Typo size={14} fontWeight="600" color={colors.neutral800}>Messages</Typo>
-                                <Typo size={11.5} color={colors.neutral400}>1,420 sent · 3,890 received</Typo>
+                                <Typo size={11.5} color={colors.neutral400}>
+                                    {netStats.messagesSent.toLocaleString()} sent · {netStats.messagesReceived.toLocaleString()} received
+                                </Typo>
                             </View>
-                            <Typo size={13.5} fontWeight="700" color={colors.neutral800}>5.2 MB</Typo>
+                            <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(netStats.messageBytes)}</Typo>
                         </View>
 
                         <View style={styles.divider} />
@@ -302,9 +303,9 @@ export default function StorageManagerScreen() {
                             </View>
                             <View style={{ flex: 1 }}>
                                 <Typo size={14} fontWeight="600" color={colors.neutral800}>Media Sent & Received</Typo>
-                                <Typo size={11.5} color={colors.neutral400}>Photos, videos, and audio notes</Typo>
+                                <Typo size={11.5} color={colors.neutral400}>Encrypted photos, stickers & audio notes</Typo>
                             </View>
-                            <Typo size={13.5} fontWeight="700" color={colors.neutral800}>168.4 MB</Typo>
+                            <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(netStats.mediaBytes)}</Typo>
                         </View>
 
                         <View style={styles.divider} />
@@ -317,7 +318,7 @@ export default function StorageManagerScreen() {
                                 <Typo size={14} fontWeight="600" color={colors.neutral800}>Voice & Video Calls</Typo>
                                 <Typo size={11.5} color={colors.neutral400}>Agora WebRTC real-time media</Typo>
                             </View>
-                            <Typo size={13.5} fontWeight="700" color={colors.neutral800}>84.1 MB</Typo>
+                            <Typo size={13.5} fontWeight="700" color={colors.neutral800}>{formatBytesCompact(netStats.callBytes)}</Typo>
                         </View>
 
                         <TouchableOpacity
@@ -447,7 +448,7 @@ export default function StorageManagerScreen() {
                                 Intelligent Smart Compression
                             </Typo>
                             <Typo size={11.5} color={colors.neutral600} style={{ marginTop: 2, lineHeight: 16 }}>
-                                Bubbly automatically transcodes voice notes and compresses media on device before uploading, keeping your chats snappy and saving your cellular quota.
+                                Bydrop automatically transcodes voice notes and compresses media on device before uploading, keeping your chats snappy and saving your cellular quota.
                             </Typo>
                         </View>
                     </View>

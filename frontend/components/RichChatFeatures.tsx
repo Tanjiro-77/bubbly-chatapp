@@ -203,7 +203,7 @@ export const GameCardBubble = ({
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                     <Typo size={10} fontWeight="800" color={colors.primaryDark}>
-                        BUBBLY MINI-GAME
+                        BYDROP MINI-GAME
                     </Typo>
                     <Typo size={13.5} fontWeight="700" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
                         {game.title}
@@ -280,7 +280,7 @@ export const SplitBillCardBubble = ({
                 {split.title}
             </Typo>
             <Typo size={11.5} color={colors.neutral500}>
-                {split.currency}{perPerson.toFixed(2)} each · {allSettled ? "Everyone paid!" : `${split.currency}${remainingAmt.toFixed(2)} pending`}
+                {split.currency}{perPerson.toFixed(2)} each · {paidCount} of {resolved.length} paid · {allSettled ? "Everyone paid!" : `${split.currency}${remainingAmt.toFixed(2)} pending`}
             </Typo>
 
             <View style={richStyles.progressTrack}>
@@ -327,7 +327,7 @@ export const DoodleCardBubble = ({ doodle }: { doodle: BubblyDoodlePayload }) =>
             <View style={richStyles.cardTopRow}>
                 <View style={richStyles.cardBadge}>
                     <Icons.PaintBrush size={verticalScale(12)} color={colors.primaryDark} weight="fill" />
-                    <Typo size={10} fontWeight="800" color={colors.primaryDark}>BUBBLY SKETCH</Typo>
+                    <Typo size={10} fontWeight="800" color={colors.primaryDark}>BYDROP SKETCH</Typo>
                 </View>
                 <Typo size={10} color={colors.neutral400} fontWeight="600">
                     {strokes.length} stroke{strokes.length === 1 ? "" : "s"}
@@ -361,11 +361,13 @@ export const DoodleCardBubble = ({ doodle }: { doodle: BubblyDoodlePayload }) =>
 export const EventCardBubble = ({
     event,
     rsvp,
+    counts,
     onSelectRsvp,
     onRemindMe,
 }: {
     event: BubblyEventPayload;
     rsvp?: EventRsvpChoice | null;
+    counts?: { going: number; maybe: number; declined: number };
     onSelectRsvp?: (choice: EventRsvpChoice) => void;
     onRemindMe?: () => void;
 }) => (
@@ -396,9 +398,9 @@ export const EventCardBubble = ({
 
         <View style={{ flexDirection: "row", gap: 6, marginTop: verticalScale(8) }}>
             {([
-                { key: "going" as const, label: "✓ Going" },
-                { key: "maybe" as const, label: "? Maybe" },
-                { key: "declined" as const, label: "✕ Can't" },
+                { key: "going" as const, label: "✓ Going", count: counts?.going || 0 },
+                { key: "maybe" as const, label: "? Maybe", count: counts?.maybe || 0 },
+                { key: "declined" as const, label: "✕ Can't", count: counts?.declined || 0 },
             ]).map((opt) => {
                 const active = rsvp === opt.key;
                 return (
@@ -428,7 +430,7 @@ export const EventCardBubble = ({
                             fontWeight={active ? "800" : "600"}
                             color={active ? colors.neutral900 : colors.neutral600}
                         >
-                            {opt.label}
+                            {opt.count > 0 ? `${opt.label} (${opt.count})` : opt.label}
                         </Typo>
                     </TouchableOpacity>
                 );
@@ -454,56 +456,100 @@ export const EventCardBubble = ({
 export const WyrCardBubble = ({
     wyr,
     picked,
+    voteCounts,
     onPick,
 }: {
     wyr: BubblyWyrPayload;
     picked?: "A" | "B" | null;
+    voteCounts?: { a: number; b: number };
     onPick?: (choice: "A" | "B") => void;
-}) => (
-    <Animated.View entering={FadeIn.springify()} style={richStyles.cardWrap}>
-        <View style={richStyles.cardTopRow}>
-            <View style={richStyles.cardBadge}>
-                <Icons.Scales size={verticalScale(13)} color={colors.primaryDark} weight="fill" />
-                <Typo size={10.5} fontWeight="800" color={colors.primaryDark}>THIS OR THAT</Typo>
+}) => {
+    const aCount = voteCounts?.a ?? (picked === "A" ? 1 : 0);
+    const bCount = voteCounts?.b ?? (picked === "B" ? 1 : 0);
+    const total = aCount + bCount;
+    const pctA = total > 0 ? Math.round((aCount / total) * 100) : 0;
+    const pctB = total > 0 ? Math.round((bCount / total) * 100) : 0;
+
+    return (
+        <Animated.View entering={FadeIn.springify()} style={richStyles.cardWrap}>
+            <View style={richStyles.cardTopRow}>
+                <View style={richStyles.cardBadge}>
+                    <Icons.Scales size={verticalScale(13)} color={colors.primaryDark} weight="fill" />
+                    <Typo size={10.5} fontWeight="800" color={colors.primaryDark}>THIS OR THAT</Typo>
+                </View>
+                {total > 0 ? (
+                    <Typo size={10.5} fontWeight="700" color="#16a34a">{total} vote{total === 1 ? "" : "s"}</Typo>
+                ) : picked ? (
+                    <Typo size={10.5} fontWeight="700" color="#16a34a">Picked {picked}</Typo>
+                ) : null}
             </View>
-            {picked && (
-                <Typo size={10.5} fontWeight="700" color="#16a34a">Picked {picked}</Typo>
-            )}
-        </View>
 
-        <View style={{ gap: verticalScale(6), marginTop: verticalScale(8) }}>
-            <TouchableOpacity
-                onPress={() => { hapticTap("medium"); onPick?.("A"); }}
-                activeOpacity={0.75}
-                style={[
-                    richStyles.wyrOption,
-                    picked === "A" && richStyles.wyrOptionActive,
-                ]}
-            >
-                <Typo size={11} fontWeight="800" color={colors.primaryDark}>A</Typo>
-                <Typo size={13} fontWeight={picked === "A" ? "800" : "600"} color={colors.neutral900} style={{ flex: 1 }}>
-                    {wyr.optionA}
-                </Typo>
-                {picked === "A" && <Icons.CheckCircle size={15} color={colors.primaryDark} weight="fill" />}
-            </TouchableOpacity>
+            <View style={{ gap: verticalScale(6), marginTop: verticalScale(8) }}>
+                <TouchableOpacity
+                    onPress={() => { hapticTap("medium"); onPick?.("A"); }}
+                    activeOpacity={0.75}
+                    style={[
+                        richStyles.wyrOption,
+                        picked === "A" && richStyles.wyrOptionActive,
+                        { overflow: "hidden" },
+                    ]}
+                >
+                    {total > 0 && (
+                        <View
+                            style={{
+                                position: "absolute",
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: `${pctA}%`,
+                                backgroundColor: picked === "A" ? "rgba(245, 158, 11, 0.24)" : "rgba(120, 113, 108, 0.10)",
+                            }}
+                        />
+                    )}
+                    <Typo size={11} fontWeight="800" color={colors.primaryDark}>A</Typo>
+                    <Typo size={13} fontWeight={picked === "A" ? "800" : "600"} color={colors.neutral900} style={{ flex: 1 }}>
+                        {wyr.optionA}
+                    </Typo>
+                    {total > 0 && (
+                        <Typo size={11} fontWeight="800" color={colors.neutral700}>{pctA}%</Typo>
+                    )}
+                    {picked === "A" && <Icons.CheckCircle size={15} color={colors.primaryDark} weight="fill" />}
+                </TouchableOpacity>
 
-            <TouchableOpacity
-                onPress={() => { hapticTap("medium"); onPick?.("B"); }}
-                activeOpacity={0.75}
-                style={[
-                    richStyles.wyrOption,
-                    picked === "B" && richStyles.wyrOptionActive,
-                ]}
-            >
-                <Typo size={11} fontWeight="800" color={colors.primaryDark}>B</Typo>
-                <Typo size={13} fontWeight={picked === "B" ? "800" : "600"} color={colors.neutral900} style={{ flex: 1 }}>
-                    {wyr.optionB}
-                </Typo>
-                {picked === "B" && <Icons.CheckCircle size={15} color={colors.primaryDark} weight="fill" />}
-            </TouchableOpacity>
-        </View>
-    </Animated.View>
-);
+                <TouchableOpacity
+                    onPress={() => { hapticTap("medium"); onPick?.("B"); }}
+                    activeOpacity={0.75}
+                    style={[
+                        richStyles.wyrOption,
+                        picked === "B" && richStyles.wyrOptionActive,
+                        { overflow: "hidden" },
+                    ]}
+                >
+                    {total > 0 && (
+                        <View
+                            style={{
+                                position: "absolute",
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: `${pctB}%`,
+                                backgroundColor: picked === "B" ? "rgba(245, 158, 11, 0.24)" : "rgba(120, 113, 108, 0.10)",
+                            }}
+                        />
+                    )}
+                    <Typo size={11} fontWeight="800" color={colors.primaryDark}>B</Typo>
+                    <Typo size={13} fontWeight={picked === "B" ? "800" : "600"} color={colors.neutral900} style={{ flex: 1 }}>
+                        {wyr.optionB}
+                    </Typo>
+                    {total > 0 && (
+                        <Typo size={11} fontWeight="800" color={colors.neutral700}>{pctB}%</Typo>
+                    )}
+                    {picked === "B" && <Icons.CheckCircle size={15} color={colors.primaryDark} weight="fill" />}
+                </TouchableOpacity>
+            </View>
+        </Animated.View>
+    );
+};
 
 // ── 8. Empty Chat Smart Icebreakers ───────────────────────────────────────────
 export const EmptyChatStarters = ({

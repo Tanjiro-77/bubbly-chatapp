@@ -67,8 +67,8 @@ export async function scheduleMessageReminder(params: {
             notificationId = await Notifications.scheduleNotificationAsync({
                 content: {
                     title: privacy.hideNotificationPreview
-                        ? "⏰ Bubbly Reminder"
-                        : `⏰ Reminder from ${params.senderName || "Bubbly"}`,
+                        ? "⏰ Bydrop Reminder"
+                        : `⏰ Reminder from ${params.senderName || "Bydrop"}`,
                     body: privacy.hideNotificationPreview
                         ? "🔒 Tap to open reminder"
                         : cleanPreview.slice(0, 160),

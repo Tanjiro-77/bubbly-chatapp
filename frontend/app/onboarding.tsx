@@ -64,7 +64,7 @@ const SLIDES: Slide[] = [
     {
         id: "welcome",
         badge: "FLAGSHIP MESSENGER",
-        title: "Welcome to Bubbly",
+        title: "Welcome to Bydrop",
         subtitle:
             "Obsidian craft meets instant connection. Fast chats, high-definition calls, and thoughtful controls in one cohesive home.",
         type: "welcome",
@@ -90,7 +90,7 @@ const SLIDES: Slide[] = [
         badge: "AGORA HD VOICE & VIDEO",
         title: "Calls That Never Miss",
         subtitle:
-            "Crystal-clear voice and video calls with custom ringtones, speaker routing, and high-priority wake alerts even when Bubbly is closed.",
+            "Crystal-clear voice and video calls with custom ringtones, speaker routing, and high-priority wake alerts even when Bydrop is closed.",
         type: "calls",
         accent: "#38BDF8",
     },
@@ -99,7 +99,7 @@ const SLIDES: Slide[] = [
         badge: "EXPLORE MORE TOOLS",
         title: "Stories, Vault & Studio",
         subtitle:
-            "Tap + inside any chat or explore Settings to unlock Bubbly's complete toolkit:",
+            "Tap + inside any chat or explore Settings to unlock Bydrop's complete toolkit:",
         type: "features",
         accent: "#FB923C",
         guides: [
@@ -123,7 +123,7 @@ const SLIDES: Slide[] = [
         badge: "ALL SYSTEMS READY",
         title: "You're Ready to Connect",
         subtitle:
-            "Your Bubbly workspace is tuned and ready. Jump right into real-time messaging and HD calling.",
+            "Your Bydrop workspace is tuned and ready. Jump right into real-time messaging and HD calling.",
         type: "complete",
         accent: "#22C55E",
     },
@@ -272,7 +272,7 @@ const SlideVisualCard: React.FC<{
                     {[
                         "Background push notifications & call wake-ups wired",
                         "Durable preferences saved safely across restarts",
-                        "Replay this guide anytime from Profile -> How to Use Bubbly",
+                        "Replay this guide anytime from Profile -> How to Use Bydrop",
                     ].map((line) => (
                         <View key={line} style={styles.completeCheckRow}>
                             <Icons.Check size={scale(13)} color="#22C55E" weight="bold" />
@@ -577,7 +577,7 @@ export default function OnboardingScreen() {
                     </View>
                     <View>
                         <Typo size={15.5} fontWeight="800" color={colors.white} style={{ letterSpacing: 0.4 }}>
-                            Bubbly
+                            Bydrop
                         </Typo>
                         {isReplay && (
                             <Typo size={10} fontWeight="700" color={colors.primary}>
@@ -690,7 +690,7 @@ export default function OnboardingScreen() {
                             style={styles.nextBtnGradient}
                         >
                             <Typo size={15.5} fontWeight="800" color={colors.neutral900}>
-                                {isLast ? (isReplay ? "Back to Bubbly" : "Get Started") : "Continue"}
+                                {isLast ? (isReplay ? "Back to Bydrop" : "Get Started") : "Continue"}
                             </Typo>
                             {isLast ? (
                                 <Icons.Check size={scale(18)} color={colors.neutral900} weight="bold" />

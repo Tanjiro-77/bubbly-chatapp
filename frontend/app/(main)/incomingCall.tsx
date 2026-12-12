@@ -376,7 +376,7 @@ const IncomingCall = () => {
                         <View style={styles.callerSubRow}>
                             <View style={styles.callingDot} />
                             <Typo size={15} color={'rgba(255,255,255,0.65)'} fontWeight="500">
-                                {isVideo ? 'Incoming video invitation...' : 'Bubbly audio ringing...'}
+                                {isVideo ? 'Incoming video invitation...' : 'Bydrop audio ringing...'}
                             </Typo>
                         </View>
                     </View>

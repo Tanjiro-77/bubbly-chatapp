@@ -638,7 +638,7 @@ export const ChatInsightsModal = ({
                                     style={modalStyles.primaryBtn}
                                     activeOpacity={0.8}
                                     onPress={async () => {
-                                        const summary = `📊 Bubbly Chat Insights (${chatName})\n• Messages: ${stats.totalMessages} (You: ${stats.sentByMe}, Them: ${stats.received})\n• Voice Notes: ${stats.voiceCount} (${Math.round(stats.voiceSeconds)}s)\n• Media/Docs: ${stats.mediaCount}\n• Peak Hour: ${stats.peakHourLabel} · Active Days: ${stats.activeDays}`;
+                                        const summary = `📊 Bydrop Chat Insights (${chatName})\n• Messages: ${stats.totalMessages} (You: ${stats.sentByMe}, Them: ${stats.received})\n• Voice Notes: ${stats.voiceCount} (${Math.round(stats.voiceSeconds)}s)\n• Media/Docs: ${stats.mediaCount}\n• Peak Hour: ${stats.peakHourLabel} · Active Days: ${stats.activeDays}`;
                                         await Clipboard.setStringAsync(summary).catch(() => {});
                                         hapticTap("success");
                                         setCopiedSummary(true);
@@ -694,7 +694,7 @@ export const EventCreatorModal = ({
         hapticTap("celebration");
         onCreate({
             id: `evt_${Date.now()}`,
-            title: title.trim() || "Bubbly Hangout",
+            title: title.trim() || "Bydrop Hangout",
             emoji,
             whenIso: chosen.date.toISOString(),
             whenLabel: chosen.label,
@@ -922,7 +922,7 @@ export const FancyTextModal = ({
     const [text, setText] = useState(initialText || "");
 
     useEffect(() => {
-        if (visible) setText(initialText || "Hello Bubbly");
+        if (visible) setText(initialText || "Hello Bydrop");
     }, [visible, initialText]);
 
     return (
@@ -951,7 +951,7 @@ export const FancyTextModal = ({
                                     maxLength={180}
                                 />
                                 {FANCY_TRANSFORMS.map((f) => {
-                                    const preview = f.transform(text || "Hello Bubbly");
+                                    const preview = f.transform(text || "Hello Bydrop");
                                     return (
                                         <TouchableOpacity
                                             key={f.id}
@@ -1766,7 +1766,7 @@ export const DailyDigestModal = ({
                             <View style={modalStyles.handle} />
                             <View style={modalStyles.header}>
                                 <View>
-                                    <Typo size={17} fontWeight="800" color={colors.neutral900}>🔥 Today on Bubbly</Typo>
+                                    <Typo size={17} fontWeight="800" color={colors.neutral900}>🔥 Today on Bydrop</Typo>
                                     <Typo size={11.5} color={colors.neutral500}>Your daily messaging pulse & unread digest</Typo>
                                 </View>
                                 <TouchableOpacity onPress={onClose} style={modalStyles.closeBtn}>

@@ -39,7 +39,7 @@ const Welcome = () => {
               style={styles.brandText}
               textProps={{ numberOfLines: 1 }}
             >
-              BUBBLY
+              BYDROP
             </Typo>
           </View>
 

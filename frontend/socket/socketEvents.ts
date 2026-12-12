@@ -47,9 +47,6 @@ const emitCritical = (event: string, payload: any) => {
         .catch(() => {});
 };
 
-export const testSocket = (payload: any, off: boolean = false) =>
-    emitOrBind("testSocket", payload, off);
-
 export const updateProfile = (payload: any, off: boolean = false) =>
     emitOrBind("updateProfile", payload, off);
 
@@ -236,8 +233,21 @@ export const onPollUpdated = (payload: any, off: boolean = false) =>
 export const toggleStarMessage = (payload: { messageId: string; conversationId: string } | ((res: any) => void), off: boolean = false) =>
     emitOrBind("toggleStarMessage", payload, off);
 
+export const saveMessage = (
+    payload: { messageId: string; save?: boolean; note?: string } | ((res: any) => void),
+    off: boolean = false
+) => emitOrBind("saveMessage", payload, off);
+
+export const getSavedMessages = (
+    payload?: { query?: string } | ((res: any) => void),
+    off: boolean = false
+) => emitOrBind("getSavedMessages", payload || {}, off);
+
+export const onMessageSaved = (payload: any, off: boolean = false) =>
+    bindEvent("messageSaved", payload, off);
+
 export const onMessageStarred = (payload: any, off: boolean = false) =>
-    bindEvent("toggleStarMessage", payload, off);
+    bindEvent("messageStarred", payload, off);
 
 export const getStarredMessages = (payload: any, off: boolean = false) =>
     emitOrBind("getStarredMessages", payload, off);
@@ -306,6 +316,34 @@ export const blockUser = (payload: { targetUserId: string; block: boolean } | ((
 export const getBlockedUsers = (payload: any, off: boolean = false) =>
     emitOrBind("getBlockedUsers", payload, off);
 
+export const reportContent = (
+    payload:
+        | {
+              targetType: "user" | "message" | "group";
+              targetUserId?: string;
+              targetMessageId?: string;
+              targetConversationId?: string;
+              category: string;
+              description?: string;
+          }
+        | ((res: any) => void),
+    off: boolean = false
+) => emitOrBind("reportContent", payload, off);
+
+export const moderatorListReports = (payload: any, off: boolean = false) =>
+    emitOrBind("moderator:listReports", payload, off);
+
+export const moderatorUpdateReport = (
+    payload:
+        | {
+              reportId: string;
+              status: "open" | "reviewed" | "actioned" | "dismissed";
+              moderatorNote?: string;
+          }
+        | ((res: any) => void),
+    off: boolean = false
+) => emitOrBind("moderator:updateReportStatus", payload, off);
+
 // ── GROUP MANAGEMENT & ADMIN (Feature 10) ──
 export const setGroupAdmin = (payload: { conversationId: string; targetUserId: string; promote: boolean } | ((res: any) => void), off: boolean = false) =>
     emitOrBind("setGroupAdmin", payload, off);
@@ -321,6 +359,9 @@ export const removeGroupMember = (payload: { conversationId: string; targetUserI
 
 export const leaveGroup = (payload: { conversationId: string } | ((res: any) => void), off: boolean = false) =>
     emitOrBind("leaveGroup", payload, off);
+
+export const getGroupInvite = (payload: { conversationId: string } | ((res: any) => void), off: boolean = false) =>
+    emitOrBind("getGroupInvite", payload, off);
 
 export const regenerateInvite = (payload: { conversationId: string } | ((res: any) => void), off: boolean = false) =>
     emitOrBind("regenerateInvite", payload, off);
@@ -351,6 +392,22 @@ export const toggleChecklistItem = (payload: { messageId: string; conversationId
 
 export const onChecklistUpdated = (payload: any, off: boolean = false) =>
     bindEvent("checklistUpdated", payload, off);
+
+export const interactRichCard = (
+    payload:
+        | {
+              messageId: string;
+              conversationId: string;
+              cardKind: "checklist" | "split" | "event" | "wyr";
+              actionKey?: string;
+              value?: boolean | string;
+          }
+        | ((res: any) => void),
+    off: boolean = false
+) => emitOrBind("interactRichCard", payload, off);
+
+export const onRichCardUpdated = (payload: any, off: boolean = false) =>
+    bindEvent("richCardUpdated", payload, off);
 
 // ── CONNECTION STATUS (Feature 18) ──
 export const isSocketConnected = (): boolean => {

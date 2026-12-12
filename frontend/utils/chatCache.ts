@@ -2,7 +2,7 @@
  * frontend/utils/chatCache.ts
  *
  * Lightweight two-tier (in-memory + AsyncStorage) cache and fast native Date
- * formatters to keep Bubbly Home, Stories, Contacts, and Chat screens instant (0ms paint).
+ * formatters to keep Bydrop Home, Stories, Contacts, and Chat screens instant (0ms paint).
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";

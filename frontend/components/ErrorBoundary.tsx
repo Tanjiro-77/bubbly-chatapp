@@ -61,7 +61,7 @@ export class AppErrorBoundary extends Component<Props, State> {
 
                         <Text style={styles.title}>Something went wrong</Text>
                         <Text style={styles.subtitle}>
-                            Bubbly caught an unexpected error safely and sent a diagnostic report. Tap Try Again to continue.
+                            Bydrop caught an unexpected error safely and sent a diagnostic report. Tap Try Again to continue.
                         </Text>
 
                         {this.state.error && (

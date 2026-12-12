@@ -1,13 +1,14 @@
 /**
  * frontend/services/preferencesService.ts
  *
- * Canonical durable local + cloud preferences manager for Bubbly.
+ * Canonical durable local + cloud preferences manager for Bydrop.
  * Writes both existing per-feature AsyncStorage keys and a consolidated JSON bundle
  * (plus MongoDB synchronization) so user settings never reset on app restart.
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../constants";
+import { getAuthToken } from "../utils/secureStore";
 import { HapticStrength, initHapticStrength, setHapticStrength } from "../utils/haptics";
 import {
     DEFAULT_RINGTONE_ID,
@@ -51,6 +52,7 @@ export interface PrivacyPrefsConfig {
     readReceipts: boolean;
     typingIndicators: boolean;
     storyPrivacy: StoryPrivacyOption;
+    storyHiddenFrom?: string[];
 }
 
 export const DEFAULT_PRIVACY_PREFS: PrivacyPrefsConfig = {
@@ -58,6 +60,7 @@ export const DEFAULT_PRIVACY_PREFS: PrivacyPrefsConfig = {
     readReceipts: true,
     typingIndicators: true,
     storyPrivacy: "everyone",
+    storyHiddenFrom: [],
 };
 
 export interface UserPreferencesBundle {
@@ -72,6 +75,7 @@ export interface UserPreferencesBundle {
     favoriteReactions: string[];
     privacy: PrivacyPrefsConfig;
     storagePrefs?: Record<string, boolean>;
+    isModerator?: boolean;
     updatedAt: number;
 }
 
@@ -133,6 +137,8 @@ function mergeBundle(base: UserPreferencesBundle, patch: Partial<UserPreferences
         storagePrefs: patch.storagePrefs
             ? { ...(base.storagePrefs || {}), ...patch.storagePrefs }
             : base.storagePrefs,
+        isModerator:
+            typeof patch.isModerator === "boolean" ? patch.isModerator : base.isModerator,
         updatedAt: typeof patch.updatedAt === "number" ? patch.updatedAt : base.updatedAt,
     };
 }
@@ -240,7 +246,7 @@ async function applyBundleToLocalKeys(bundle: UserPreferencesBundle, userId?: st
 }
 
 async function pushPreferencesToServer(bundle: UserPreferencesBundle, authToken?: string | null): Promise<void> {
-    const jwt = authToken || (await AsyncStorage.getItem("token").catch(() => null));
+    const jwt = authToken || (await getAuthToken().catch(() => null));
     if (!jwt) return;
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -343,7 +349,7 @@ export async function bootstrapAndSyncPreferences(
     userId?: string | null
 ): Promise<UserPreferencesBundle> {
     const localBundle = await loadEffectivePreferences(userId);
-    const jwt = authToken || (await AsyncStorage.getItem("token").catch(() => null));
+    const jwt = authToken || (await getAuthToken().catch(() => null));
     if (!jwt) return localBundle;
 
     const controller = new AbortController();
@@ -362,16 +368,22 @@ export async function bootstrapAndSyncPreferences(
 
         const cloudUpdated = typeof cloud.updatedAt === "number" ? cloud.updatedAt : 0;
         const localUpdated = typeof localBundle.updatedAt === "number" ? localBundle.updatedAt : 0;
+        const cloudModerator = typeof cloud.isModerator === "boolean" ? cloud.isModerator : localBundle.isModerator;
 
         if (localUpdated === 0 && cloudUpdated > 0) {
-            const restored = mergeBundle(DEFAULT_BUNDLE, cloud);
+            const restored = mergeBundle(DEFAULT_BUNDLE, { ...cloud, isModerator: cloudModerator });
             await applyBundleToLocalKeys(restored, userId);
             return restored;
         }
         if (cloudUpdated > localUpdated) {
-            const synced = mergeBundle(localBundle, cloud);
+            const synced = mergeBundle(localBundle, { ...cloud, isModerator: cloudModerator });
             await applyBundleToLocalKeys(synced, userId);
             return synced;
+        }
+        if (typeof cloud.isModerator === "boolean" && cloud.isModerator !== localBundle.isModerator) {
+            const withRole = mergeBundle(localBundle, { isModerator: cloud.isModerator });
+            await applyBundleToLocalKeys(withRole, userId);
+            return withRole;
         }
         if (localUpdated > cloudUpdated) {
             pushPreferencesToServer(localBundle, jwt).catch(() => {});

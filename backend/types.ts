@@ -14,7 +14,8 @@ export type MessageType =
     | "call"
     | "announcement"
     | "poll"
-    | "checklist";
+    | "checklist"
+    | "gif";
 
 export interface UserPrivacyProps {
     lastSeen: LastSeenVisibility;
@@ -39,6 +40,11 @@ export interface UserProps extends Document {
     blockedUsers: Types.ObjectId[];
     privacy: UserPrivacyProps;
     isModerator: boolean;
+    tokenVersion?: number;
+    isDeleted?: boolean;
+    deletedAt?: Date | null;
+    passwordResetTokenHash?: string | null;
+    passwordResetExpiresAt?: Date | null;
     recentSearches: string[];
     pushTokens?: string[];
     notificationsEnabled?: boolean;

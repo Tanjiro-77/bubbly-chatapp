@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "Bubbly",
+    "name": "Bydrop",
     "slug": "frontend",
     "version": "4.2.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
-      "bubbly",
-      "com.arnav5569.chat"
+      "bydrop",
+      "com.bydrop.chat"
     ],
     "userInterfaceStyle": "automatic",
     "android": {
@@ -18,6 +18,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "versionCode": 12,
+      "allowBackup": false,
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO",
@@ -39,18 +40,18 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.USE_FULL_SCREEN_INTENT"
       ],
-      "package": "com.arnav5569.chat"
+      "package": "com.bydrop.chat"
     },
     "ios": {
-      "bundleIdentifier": "com.arnav5569.chat",
+      "bundleIdentifier": "com.bydrop.chat",
       "buildNumber": "11",
       "supportsTablet": false,
       "infoPlist": {
-        "NSCameraUsageDescription": "Bubbly needs access to your camera to take photos and record video for chats and stories.",
-        "NSMicrophoneUsageDescription": "Bubbly needs access to your microphone to record voice messages and make audio/video calls.",
-        "NSPhotoLibraryUsageDescription": "Bubbly needs access to your photos to send images, videos, and custom avatars.",
-        "NSPhotoLibraryAddUsageDescription": "Bubbly needs access to save photos and media from chats to your photo library.",
-        "NSContactsUsageDescription": "Bubbly needs access to your contacts so you can find friends already using Bubbly.",
+        "NSCameraUsageDescription": "Bydrop needs access to your camera to take photos and record video for chats and stories.",
+        "NSMicrophoneUsageDescription": "Bydrop needs access to your microphone to record voice messages and make audio/video calls.",
+        "NSPhotoLibraryUsageDescription": "Bydrop needs access to your photos to send images, videos, and custom avatars.",
+        "NSPhotoLibraryAddUsageDescription": "Bydrop needs access to save photos and media from chats to your photo library.",
+        "NSContactsUsageDescription": "Bydrop needs access to your contacts so you can find friends already using Bydrop.",
         "UIBackgroundModes": [
           "audio",
           "voip",
@@ -104,7 +105,8 @@
         {
           "disableAutoUpload": true
         }
-      ]
+      ],
+      "./plugins/withAndroidHardening"
     ],
     "experiments": {
       "typedRoutes": true

@@ -11,7 +11,7 @@ import {
     FlatList,
     StyleSheet,
     TouchableOpacity,
-    ActivityIndicator,
+    Platform,
     RefreshControl,
 } from "react-native";
 import { BubblyAlert } from "../../components/BubblyAlert";
@@ -21,6 +21,7 @@ import ScreenWrapper from "../../components/ScreenWrapper";
 import Typo from "../../components/Typo";
 import BackButton from "../../components/BackButton";
 import Avatar from "../../components/Avatar";
+import { CallLogsSkeleton } from "../../components/SkeletonLoader";
 import { colors, radius, spacingX, spacingY } from "../../constants/theme";
 import { scale, verticalScale } from "../../utils/styling";
 import { hapticTap } from "../../utils/haptics";
@@ -117,7 +118,14 @@ const CallLogsScreen = () => {
         onCallRinging(ringingHandler);
         onCallFailed(failedHandler);
 
-        return () => {
+        const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
+
+    const handleRefreshCalls = useCallback(() => {
+        setRefreshing(true);
+        fetchHistory();
+    }, [fetchHistory]);
+
+    return () => {
             if (redialTimerRef.current) {
                 clearTimeout(redialTimerRef.current);
                 redialTimerRef.current = null;
@@ -181,7 +189,14 @@ const CallLogsScreen = () => {
             sameElse: "MMM D, h:mm A",
         });
 
-        return (
+        const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
+
+    const handleRefreshCalls = useCallback(() => {
+        setRefreshing(true);
+        fetchHistory();
+    }, [fetchHistory]);
+
+    return (
             <View style={styles.callRow}>
                 <Avatar
                     uri={otherUser?.avatar}
@@ -256,6 +271,13 @@ const CallLogsScreen = () => {
         );
     }, [currentUser, handleRedial]);
 
+    const callKeyExtractor = useCallback((item: CallLogItem, idx: number) => item._id || `call-${idx}`, []);
+
+    const handleRefreshCalls = useCallback(() => {
+        setRefreshing(true);
+        fetchHistory();
+    }, [fetchHistory]);
+
     return (
         <ScreenWrapper backgroundColor={colors.white} style={{ backgroundColor: colors.white }}>
             <View style={{ flex: 1, backgroundColor: colors.white }}>
@@ -303,12 +325,7 @@ const CallLogsScreen = () => {
             </View>
 
             {loading ? (
-                <View style={styles.centerContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                    <Typo size={13} color={colors.neutral400} style={{ marginTop: spacingY._10 }}>
-                        Loading call logs...
-                    </Typo>
-                </View>
+                <CallLogsSkeleton count={7} />
             ) : filteredCalls.length === 0 ? (
                 <View style={styles.centerContainer}>
                     <View style={styles.emptyIconCircle}>
@@ -320,22 +337,23 @@ const CallLogsScreen = () => {
                     <Typo size={12.5} color={colors.neutral400} style={styles.emptySubtitle}>
                         {activeTab === "missed"
                             ? "You don't have any missed or declined calls."
-                            : "Connect with anyone on Bubbly using high-definition crystal clear audio and video calls."}
+                            : "Connect with anyone on Bydrop using high-definition crystal clear audio and video calls."}
                     </Typo>
                 </View>
             ) : (
                 <FlatList
                     data={filteredCalls}
-                    keyExtractor={(item, idx) => item._id || `call-${idx}`}
+                    keyExtractor={callKeyExtractor}
                     renderItem={renderCallItem}
                     contentContainerStyle={styles.listContent}
+                    initialNumToRender={14}
+                    maxToRenderPerBatch={10}
+                    windowSize={9}
+                    removeClippedSubviews={Platform.OS === "android"}
                     refreshControl={
                         <RefreshControl
                             refreshing={refreshing}
-                            onRefresh={() => {
-                                setRefreshing(true);
-                                fetchHistory();
-                            }}
+                            onRefresh={handleRefreshCalls}
                             colors={[colors.primary]}
                         />
                     }

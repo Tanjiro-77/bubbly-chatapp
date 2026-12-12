@@ -7,6 +7,9 @@ import express from "express";
 import http from "http";
 import cors from "cors";
 import dns from "dns";
+import { validateStartupEnv, getAllowedOrigins } from "./config/env";
+import { rejectNoSqlInjectionMiddleware } from "./utils/sanitize";
+import { createCorrelationId, safeLogError } from "./utils/logger";
 import connectDB from "./config/db";
 import authRoutes from "./routes/auth.routes";
 import appRoutes from "./routes/app.routes";
@@ -20,28 +23,50 @@ if (process.env.SET_PUBLIC_DNS === "true") {
 }
 
 const app = express();
+app.disable("x-powered-by");
 
 // Trust the first proxy hop so rate-limiter reads the real client IP from X-Forwarded-For
 app.set("trust proxy", 1);
 
-// Security headers middleware
+// Security headers (Helmet-equivalent strict baseline)
 app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     next();
 });
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ limit: "10mb", extended: true }));
+app.use(rejectNoSqlInjectionMiddleware);
 
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())
-    : "*";
+const configuredOrigins = getAllowedOrigins();
+const isProd = process.env.NODE_ENV === "production";
 
 app.use(cors({
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+        // Native mobile apps (React Native / Expo) typically omit the Origin header
+        if (!origin) {
+            callback(null, true);
+            return;
+        }
+        if (configuredOrigins.length > 0 && !configuredOrigins.includes("*")) {
+            if (configuredOrigins.includes(origin)) {
+                callback(null, true);
+            } else {
+                callback(new Error("Origin not allowed by CORS"));
+            }
+            return;
+        }
+        if (!isProd) {
+            callback(null, true);
+            return;
+        }
+        callback(new Error("Origin not allowed by CORS"));
+    },
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
 }));
@@ -49,6 +74,7 @@ app.use(cors({
 app.use("/auth", authRoutes);
 app.use("/api", appRoutes);
 app.use("/api/errors", errorReportRoutes);
+app.use("/api/admin", errorReportRoutes);
 
 app.get("/", (req, res) => {
     res.send("Server is running");
@@ -58,40 +84,53 @@ app.get("/health", (req, res) => {
     res.json({ status: "healthy", timestamp: new Date().toISOString() });
 });
 
-// Express global error handler
+// Express global error handler: never expose stack traces, file paths, or Mongoose internals
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    console.error("Unhandled request error:", err?.message || err);
-    const status = typeof err?.status === "number" ? err.status : 500;
+    const correlationId = createCorrelationId();
+    safeLogError("Unhandled request error:", err, correlationId);
+    const status = typeof err?.status === "number" && err.status >= 400 && err.status < 600
+        ? err.status
+        : typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 600
+        ? err.statusCode
+        : 500;
+    const isClientError = status < 500;
     res.status(status).json({
         success: false,
-        msg: err?.message || "Internal server error",
+        msg: isClientError && typeof err?.message === "string" && !/mongo|mongoose|cast|e11000/i.test(err.message)
+            ? err.message
+            : "Internal server error",
+        correlationId,
     });
 });
 
-const PORT = Number(process.env.PORT) || 3000;
+export { app };
 
-const server = http.createServer(app);
+if (require.main === module) {
+    validateStartupEnv();
 
-connectDB().then(() => {
-    console.log("Database Connected");
-    intializeSocket(server);
-    startScheduledMessageWorker();
-    server.listen(PORT, "0.0.0.0", () => {
-        console.log("Server is running on port ", PORT);
+    const PORT = Number(process.env.PORT) || 3000;
+    const server = http.createServer(app);
+
+    connectDB().then(() => {
+        console.log("Database Connected");
+        intializeSocket(server);
+        startScheduledMessageWorker();
+        server.listen(PORT, "0.0.0.0", () => {
+            console.log("Server is running on port", PORT);
+        });
+    }).catch((error) => {
+        safeLogError("Failed to start server due to database connection error:", error);
+        process.exit(1);
     });
-}).catch((error) => {
-    console.error("Failed to start server due to database connection error:", error);
-    process.exit(1);
-});
 
-// Graceful shutdown
-const shutdown = () => {
-    console.log("Shutting down gracefully...");
-    server.close(() => {
-        console.log("HTTP server closed.");
-        process.exit(0);
-    });
-};
+    const shutdown = () => {
+        console.log("Shutting down gracefully...");
+        server.close(() => {
+            console.log("HTTP server closed.");
+            process.exit(0);
+        });
+    };
 
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+    process.on("SIGINT", shutdown);
+}

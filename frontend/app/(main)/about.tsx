@@ -28,11 +28,11 @@ import BrandIcon from "../../components/BrandIcon";
 import { scale, verticalScale } from "../../utils/styling";
 import { HapticKind, hapticTap } from "../../utils/haptics";
 
-const GITHUB_URL = "https://github.com/Tanjiro-77/bubbly-chatapp";
+const GITHUB_URL = "https://github.com/Tanjiro-77/bydrop-chat";
 const BUG_REPORT_URL =
-    "mailto:arnavkhari.77@gmail.com?subject=Bubbly%20v4.2.1%20Bug%20Report&body=Describe%20the%20bug%20you%20encountered%3A%0A%0A";
+    "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v4.2.1%20Bug%20Report&body=Describe%20the%20bug%20you%20encountered%3A%0A%0A";
 const FEEDBACK_EMAIL =
-    "mailto:arnavkhari.77@gmail.com?subject=Bubbly%20v4.2.1%20Feedback&body=Hi%20Arnav%2C%0A%0A";
+    "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v4.2.1%20Feedback&body=Hi%20Arnav%2C%0A%0A";
 
 const APP_VERSION: string = Constants.expoConfig?.version ?? "4.2.1";
 const BUILD_NUM = Platform.OS === "android" ? "12" : "11";
@@ -412,13 +412,13 @@ export default function AboutScreen() {
         hapticTap("heavy");
         try {
             await Share.share({
-                message: `Check out Bubbly v${APP_VERSION} — real-time messaging, background & lock-screen push alerts, Agora HD voice & video calls, Story Studio, and 20 flagship chat tools built by Arnav: ${GITHUB_URL}`,
+                message: `Check out Bydrop v${APP_VERSION} — real-time messaging, background & lock-screen push alerts, Agora HD voice & video calls, Story Studio, and 20 flagship chat tools built by Arnav: ${GITHUB_URL}`,
             });
         } catch (_) {}
     };
 
     const handleCopyBuildInfo = async () => {
-        const summary = `Bubbly v${APP_VERSION} (Build ${BUILD_NUM}) · ${Platform.OS.toUpperCase()} · Socket.IO + Agora HD + High-Priority Push`;
+        const summary = `Bydrop v${APP_VERSION} (Build ${BUILD_NUM}) · ${Platform.OS.toUpperCase()} · Socket.IO + Agora HD + High-Priority Push`;
         try {
             await Clipboard.setStringAsync(summary);
             hapticTap("success");
@@ -457,7 +457,7 @@ export default function AboutScreen() {
                             />
                         </View>
                         <Typo size={17} fontWeight="800" color={colors.white} textProps={{ numberOfLines: 1 }}>
-                            About Bubbly
+                            About Bydrop
                         </Typo>
                     </View>
                     <Typo size={11} fontWeight="600" color="rgba(255,255,255,0.65)" textProps={{ numberOfLines: 1 }}>
@@ -502,7 +502,7 @@ export default function AboutScreen() {
                                     </View>
                                     <View style={{ flex: 1, minWidth: 0 }}>
                                         <Typo size={19} fontWeight="800" color={colors.white} textProps={{ numberOfLines: 1 }}>
-                                            Bubbly
+                                            Bydrop
                                         </Typo>
                                         <Typo size={11.5} fontWeight="500" color="rgba(255,255,255,0.68)" textProps={{ numberOfLines: 1 }}>
                                             Connect Beyond Messages
@@ -1049,7 +1049,7 @@ export default function AboutScreen() {
                             icon={<Icons.FileText size={16} color="#2563eb" weight="bold" />}
                             iconBg={isDark ? "rgba(37,99,235,0.18)" : "#dbeafe"}
                             label="Privacy Policy"
-                            subtitle="How Bubbly respects your data"
+                            subtitle="How Bydrop respects your data"
                             onPress={() => router.push("/(legal)/privacyPolicy" as any)}
                             isDark={isDark}
                         />
@@ -1067,10 +1067,10 @@ export default function AboutScreen() {
                     {/* ── Footer ── */}
                     <View style={styles.footer}>
                         <Typo size={12} fontWeight="700" color={subtleTextColor}>
-                            Bubbly v{APP_VERSION} · Build {BUILD_NUM} · {Platform.OS.toUpperCase()}
+                            Bydrop v{APP_VERSION} · Build {BUILD_NUM} · {Platform.OS.toUpperCase()}
                         </Typo>
                         <Typo size={11} color={subtleTextColor} style={{ marginTop: 2 }}>
-                            © 2026 Bubbly · Designed & Built by Arnav
+                            © 2026 Bydrop · Designed & Built by Arnav
                         </Typo>
                     </View>
                 </ScrollView>
@@ -1104,7 +1104,7 @@ export default function AboutScreen() {
                                     Arnav Khari
                                 </Typo>
                                 <Typo size={12} fontWeight="600" color={colors.primary}>
-                                    Creator & Full-Stack Engineer · Bubbly v{APP_VERSION}
+                                    Creator & Full-Stack Engineer · Bydrop v{APP_VERSION}
                                 </Typo>
                             </View>
                             <TouchableOpacity

@@ -34,6 +34,7 @@ import {
     seedPublicKeyCache,
 } from "../../utils/e2ee";
 import { DailyDigestModal, QuickJumpModal, RemindersListModal } from "../../components/ConversationFeatureModals";
+import { BroadcastModal } from "../../components/BroadcastModal";
 import { cancelMessageReminder, getActiveReminders, SavedMessageReminder } from "../../services/reminderService";
 import {
     CHAT_FOLDER_META,
@@ -72,6 +73,7 @@ import * as Icons from 'phosphor-react-native';
 import { useRouter, useFocusEffect } from "expo-router";
 import ConversationItem from "../../components/ConversationItem";
 import Loading from "../../components/Loading";
+import { ConversationListSkeleton } from "../../components/SkeletonLoader";
 import { ConversationProps, ResponseProps } from "../../types";
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import Avatar from '../../components/Avatar';
@@ -130,6 +132,7 @@ const Home = () => {
     const [showQuickJump, setShowQuickJump] = useState(false);
     const [showRemindersModal, setShowRemindersModal] = useState(false);
     const [showDigestModal, setShowDigestModal] = useState(false);
+    const [showBroadcastModal, setShowBroadcastModal] = useState(false);
     const [sortOrder, setSortOrder] = useState<HomeSortOrder>("latest");
     const [selectedConvIds, setSelectedConvIds] = useState<string[]>([]);
     const isHomeSelectMode = selectedConvIds.length > 0;
@@ -590,12 +593,50 @@ const Home = () => {
         setIsSearchActive(false);
     };
 
+    const openSwipeRef = useRef<{ id: string; close: () => void } | null>(null);
+
     const handleTabChange = (tab: number) => {
+        openSwipeRef.current?.close();
+        openSwipeRef.current = null;
         hapticTap("medium");
         setSelectedTab(tab);
         setSearchQuery("");
         setFilterCategory("all");
     };
+
+    const quickPinConv = useCallback((conv: ConversationProps) => {
+        const convId = conv._id;
+        const willPin = !(conv as any).isPinned;
+        togglePinConversation({ conversationId: convId, pin: willPin });
+        setConversations(prev => prev.map(c => c._id === convId ? ({ ...c, isPinned: willPin } as any) : c));
+    }, []);
+
+    const quickMuteConv = useCallback((conv: ConversationProps) => {
+        const convId = conv._id;
+        const newMuted = !conv.isMuted;
+        toggleMuteConversation({ conversationId: convId, unmute: !newMuted });
+        setConversations(prev => prev.map(c => c._id === convId ? { ...c, isMuted: newMuted } : c));
+    }, []);
+
+    const quickToggleReadConv = useCallback((conv: ConversationProps) => {
+        const convId = conv._id;
+        if ((conv.unreadCount || 0) > 0) {
+            markAsRead(convId);
+            setConversations(prev => prev.map(c => c._id === convId ? { ...c, unreadCount: 0 } : c));
+        } else {
+            markAsUnread(convId);
+            setConversations(prev => prev.map(c => c._id === convId ? { ...c, unreadCount: 1 } : c));
+        }
+    }, []);
+
+    const quickArchiveConv = useCallback(async (conv: ConversationProps) => {
+        const convId = conv._id;
+        const willArchive = !isConvArchived(conv);
+        toggleArchiveConversation({ conversationId: convId, archive: willArchive });
+        const nextArch = await setLocalArchivedId(currentUser?.id, convId, willArchive);
+        setLocalArchivedIds(nextArch);
+        setConversations(prev => prev.map(c => c._id === convId ? { ...c, isArchived: willArchive } : c));
+    }, [currentUser?.id, isConvArchived]);
 
     // ── Long-Press Action Sheet Handlers ──
     const handleLongPress = useCallback((item: ConversationProps) => {
@@ -613,34 +654,21 @@ const Home = () => {
     const handleTogglePin = () => {
         if (!actionConv) return;
         hapticTap("rigid");
-        const convId = actionConv._id;
-        const willPin = !(actionConv as any).isPinned;
-        togglePinConversation({ conversationId: convId, pin: willPin });
-        setConversations(prev => prev.map(c => c._id === convId ? ({ ...c, isPinned: willPin } as any) : c));
+        quickPinConv(actionConv);
         handleCloseActionModal();
     };
 
     const handleToggleMute = () => {
         if (!actionConv) return;
         hapticTap("medium");
-        const convId = actionConv._id;
-        const newMuted = !actionConv.isMuted;
-        toggleMuteConversation({ conversationId: convId, unmute: !newMuted });
-        setConversations(prev => prev.map(c => c._id === convId ? { ...c, isMuted: newMuted } : c));
+        quickMuteConv(actionConv);
         handleCloseActionModal();
     };
 
     const handleToggleRead = () => {
         if (!actionConv) return;
         hapticTap("medium");
-        const convId = actionConv._id;
-        if ((actionConv.unreadCount || 0) > 0) {
-            markAsRead(convId);
-            setConversations(prev => prev.map(c => c._id === convId ? { ...c, unreadCount: 0 } : c));
-        } else {
-            markAsUnread(convId);
-            setConversations(prev => prev.map(c => c._id === convId ? { ...c, unreadCount: 1 } : c));
-        }
+        quickToggleReadConv(actionConv);
         handleCloseActionModal();
     };
 
@@ -663,13 +691,9 @@ const Home = () => {
     const handleToggleArchive = async () => {
         if (!actionConv) return;
         hapticTap("medium");
-        const convId = actionConv._id;
-        const willArchive = !isConvArchived(actionConv);
+        const target = actionConv;
         handleCloseActionModal();
-        toggleArchiveConversation({ conversationId: convId, archive: willArchive });
-        const nextArch = await setLocalArchivedId(currentUser?.id, convId, willArchive);
-        setLocalArchivedIds(nextArch);
-        setConversations(prev => prev.map(c => c._id === convId ? { ...c, isArchived: willArchive } : c));
+        await quickArchiveConv(target);
     };
 
     const handleAssignTag = () => {
@@ -754,6 +778,13 @@ const Home = () => {
 
     const selectedConvSet = useMemo(() => new Set(selectedConvIds), [selectedConvIds]);
 
+    const conversationKeyExtractor = useCallback((item: ConversationProps) => item._id, []);
+
+    const handleListScrollBeginDrag = useCallback(() => {
+        openSwipeRef.current?.close();
+        openSwipeRef.current = null;
+    }, []);
+
     const renderConversationItem = useCallback(({ item, index }: { item: ConversationProps; index: number }) => {
         const other = item.type === 'direct'
             ? item.participants?.find((p: any) => p._id !== currentUser?.id)
@@ -779,9 +810,15 @@ const Home = () => {
                 isSelectionMode={isHomeSelectMode}
                 isSelected={selectedConvSet.has(item._id)}
                 onToggleSelect={handleToggleConvSelect}
+                isArchived={isConvArchived(item)}
+                onSwipePin={quickPinConv}
+                onSwipeToggleRead={quickToggleReadConv}
+                onSwipeMute={quickMuteConv}
+                onSwipeArchive={quickArchiveConv}
+                openSwipeRef={openSwipeRef}
             />
         );
-    }, [currentUser?.id, onlineUsers, router, filteredList.length, searchQuery, typingMap, draftMap, handleLongPress, nicknamesMap, chatTagsMap, isHomeSelectMode, selectedConvSet, handleToggleConvSelect]);
+    }, [currentUser?.id, onlineUsers, router, filteredList.length, searchQuery, typingMap, draftMap, handleLongPress, nicknamesMap, chatTagsMap, isHomeSelectMode, selectedConvSet, handleToggleConvSelect, isConvArchived, quickPinConv, quickToggleReadConv, quickMuteConv, quickArchiveConv]);
 
     return (
         <ScreenWrapper showPattern={true} bgOpacity={0.4}>
@@ -833,7 +870,7 @@ const Home = () => {
                                 fontWeight="800"
                                 textProps={{ numberOfLines: 1, ellipsizeMode: 'tail' }}
                             >
-                                {currentUser?.name || "Bubbly Chat"}
+                                {currentUser?.name || "Bydrop Chat"}
                             </Typo>
                             {(myStatus.text || myStatus.emoji) ? (
                                 <TouchableOpacity
@@ -1009,13 +1046,25 @@ const Home = () => {
                         <TouchableOpacity
                             onPress={() => {
                                 hapticTap("medium");
+                                setShowBroadcastModal(true);
+                            }}
+                            style={styles.headerQuickPill}
+                            activeOpacity={0.75}
+                        >
+                            <Icons.Megaphone size={verticalScale(15)} color={colors.primary} weight="bold" />
+                            <Typo size={11.5} fontWeight="700" color={colors.white} textProps={{ numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.72 }}>Broadcast</Typo>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => {
+                                hapticTap("medium");
                                 router.push("/(main)/settings");
                             }}
                             style={styles.headerQuickPill}
                             activeOpacity={0.75}
                         >
                             <Icons.GearSix size={verticalScale(15)} color={colors.primary} weight="bold" />
-                            <Typo size={11.5} fontWeight="700" color={colors.white} textProps={{ numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.78 }}>Settings</Typo>
+                            <Typo size={11.5} fontWeight="700" color={colors.white} textProps={{ numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.72 }}>Settings</Typo>
                         </TouchableOpacity>
                     </View>
                 </Animated.View>
@@ -1451,8 +1500,9 @@ const Home = () => {
                     {/* ── Virtualized Conversations List ── */}
                     <FlatList
                         data={filteredList}
-                        keyExtractor={(item) => item._id}
+                        keyExtractor={conversationKeyExtractor}
                         renderItem={renderConversationItem}
+                        onScrollBeginDrag={handleListScrollBeginDrag}
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={styles.listContent}
                         keyboardShouldPersistTaps="handled"
@@ -1460,7 +1510,7 @@ const Home = () => {
                         maxToRenderPerBatch={10}
                         updateCellsBatchingPeriod={24}
                         windowSize={9}
-                        removeClippedSubviews={false}
+                        removeClippedSubviews={Platform.OS === "android"}
                         refreshControl={
                             <RefreshControl
                                 refreshing={refreshing}
@@ -1509,12 +1559,7 @@ const Home = () => {
                         }
                         ListEmptyComponent={
                             loading ? (
-                                <View style={styles.centerState}>
-                                    <Loading />
-                                    <Typo size={13} color={colors.neutral400} style={{ marginTop: spacingY._10 }}>
-                                        Loading conversations...
-                                    </Typo>
-                                </View>
+                                <ConversationListSkeleton count={7} />
                             ) : searchQuery.trim() ? (
                                 <View style={styles.emptyState}>
                                     <View style={styles.emptyIconWrap}>
@@ -1910,6 +1955,16 @@ const Home = () => {
                     });
                 }}
                 onClose={() => setShowDigestModal(false)}
+            />
+
+            <BroadcastModal
+                visible={showBroadcastModal}
+                currentUser={currentUser}
+                existingConversations={conversations}
+                onClose={() => setShowBroadcastModal(false)}
+                onSentSuccess={() => {
+                    getConversations(null);
+                }}
             />
 
         </ScreenWrapper>

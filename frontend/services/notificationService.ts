@@ -4,6 +4,8 @@ import * as Device from "expo-device";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../constants";
+import { getAuthToken } from "../utils/secureStore";
+import { getPrivacyShield, getQuietHours, isWithinQuietHours } from "../utils/featureStorage";
 import { acceptCallHttp, getCallStatus, rejectCallHttp } from "./callService";
 import { callAccept, callReject } from "../socket/socketEvents";
 import { hapticTap } from "../utils/haptics";
@@ -187,6 +189,15 @@ export function configureNotificationHandler() {
                         };
                     }
                 }
+                const quietHours = await getQuietHours();
+                if (isWithinQuietHours(quietHours) && data?.type !== "call") {
+                    return {
+                        shouldShowBanner: false,
+                        shouldShowList: true,
+                        shouldPlaySound: false,
+                        shouldSetBadge: true,
+                    };
+                }
             } catch {
                 // ignore storage read errors
             }
@@ -322,10 +333,19 @@ export async function presentLocalNotification(params: {
     if (Platform.OS === "web") return;
     try {
         await setupNotificationChannelsAndCategories();
+        let safeTitle = params.title;
+        let safeBody = params.body;
+        if (params.data?.type !== "call") {
+            const shield = await getPrivacyShield().catch(() => null);
+            if (shield?.hideNotificationPreview) {
+                safeTitle = "Bydrop";
+                safeBody = "🔒 New encrypted message";
+            }
+        }
         await Notifications.scheduleNotificationAsync({
             content: {
-                title: params.title,
-                body: params.body,
+                title: safeTitle,
+                body: safeBody,
                 sound: params.sound,
                 categoryIdentifier: params.categoryIdentifier,
                 interruptionLevel: "timeSensitive",
@@ -433,7 +453,7 @@ export async function registerForPushNotificationsAsync(
 
         await AsyncStorage.setItem(PUSH_TOKEN_STORAGE_KEY, pushToken);
 
-        const jwt = authToken || (await AsyncStorage.getItem("token"));
+        const jwt = authToken || (await getAuthToken());
         if (jwt) {
             const res = await fetchWithRetry(`${API_URL}/api/user/push-token`, {
                 method: "POST",
@@ -497,7 +517,7 @@ export async function unregisterPushTokenAsync(authToken?: string | null): Promi
 
     try {
         const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
-        const jwt = authToken || (await AsyncStorage.getItem("token"));
+        const jwt = authToken || (await getAuthToken());
 
         if (pushToken && jwt) {
             await fetch(`${API_URL}/api/user/push-token`, {
@@ -524,7 +544,7 @@ export async function unregisterPushTokenAsync(authToken?: string | null): Promi
  */
 export async function syncNotificationPreference(enabled: boolean): Promise<void> {
     try {
-        const jwt = await AsyncStorage.getItem("token");
+        const jwt = await getAuthToken();
         if (!jwt) return;
 
         await fetch(`${API_URL}/api/user/notifications`, {

@@ -16,9 +16,12 @@ import { colors, radius, spacingX, spacingY } from '../../constants/theme';
 import { verticalScale, scale } from '../../utils/styling';
 import Typo from '../../components/Typo';
 import Loading from '../../components/Loading';
-import { createStory, isSocketConnected } from '../../socket/socketEvents';
+import { createStory, isSocketConnected, updatePrivacy } from '../../socket/socketEvents';
 import { uploadFileToCloudinary } from '../../services/imageService';
 import { hapticTap } from '../../utils/haptics';
+import { useAuth } from '../../contexts/authContext';
+import { loadPreferencesBundle, persistPreferencesPatch } from '../../services/preferencesService';
+import { StoryPrivacyModal } from '../../components/StoryPrivacyModal';
 
 interface GradientPreset {
     id: string;
@@ -88,6 +91,7 @@ const STORY_DRAFT_KEY = '@bubbly_story_draft_v1';
 
 const CreateStory = () => {
     const router = useRouter();
+    const { user: currentUser } = useAuth();
     const insets = useSafeAreaInsets();
     const { height } = useWindowDimensions();
     const previewHeight = height < 700 ? verticalScale(300) : verticalScale(375);
@@ -96,8 +100,18 @@ const CreateStory = () => {
     const [selectedGradient, setSelectedGradient] = useState<GradientPreset>(GRADIENT_PRESETS[0]);
     const [imageUri, setImageUri] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
+    const [hiddenFromIds, setHiddenFromIds] = useState<string[]>([]);
+    const [showPrivacyModal, setShowPrivacyModal] = useState(false);
     const [textAlign, setTextAlign] = useState<'center' | 'left' | 'right'>('center');
     const [fontStyle, setFontStyle] = useState<'classic' | 'serif' | 'mono' | 'neon'>('classic');
+
+    useEffect(() => {
+        loadPreferencesBundle(currentUser?.id).then((bundle) => {
+            if (Array.isArray(bundle.privacy?.storyHiddenFrom)) {
+                setHiddenFromIds(bundle.privacy.storyHiddenFrom);
+            }
+        }).catch(() => {});
+    }, [currentUser?.id]);
     const [fontSizeMode, setFontSizeMode] = useState<'small' | 'medium' | 'large'>('medium');
     const [selectedSticker, setSelectedSticker] = useState<string>('');
     const pendingCleanupRef = useRef<(() => void) | null>(null);
@@ -115,6 +129,7 @@ const CreateStory = () => {
                 }
                 if (parsed.fontStyle) setFontStyle(parsed.fontStyle);
                 if (parsed.fontSizeMode) setFontSizeMode(parsed.fontSizeMode);
+                if (parsed.textAlign) setTextAlign(parsed.textAlign);
                 if (parsed.selectedSticker) setSelectedSticker(parsed.selectedSticker);
             } catch {}
         }).catch(() => {});
@@ -136,12 +151,13 @@ const CreateStory = () => {
                     gradientId: selectedGradient.id,
                     fontStyle,
                     fontSizeMode,
+                    textAlign,
                     selectedSticker,
                 })).catch(() => {});
             }
         }, 350);
         return () => clearTimeout(timer);
-    }, [text, selectedGradient.id, fontStyle, fontSizeMode, selectedSticker, storyType]);
+    }, [text, selectedGradient.id, fontStyle, fontSizeMode, textAlign, selectedSticker, storyType]);
 
     const STORY_STICKERS = ["", "📍 On The Go", "🔥 Daily Vibe", "🎧 Now Playing", "💯 Mood", "☕ Chill"];
     const STORY_FONTS: { id: 'classic' | 'serif' | 'mono' | 'neon'; label: string }[] = [
@@ -236,9 +252,13 @@ const CreateStory = () => {
                     type: storyType,
                     text: text.trim(),
                     backgroundColor: selectedGradient.colors[0],
+                    gradientColors: storyType === 'text' ? selectedGradient.colors : undefined,
                     mediaUrl,
                     fontStyle: storyType === 'text' ? fontStyle : 'classic',
+                    textAlign: storyType === 'text' ? textAlign : 'center',
+                    fontSizeMode: storyType === 'text' ? fontSizeMode : 'medium',
                     sticker: selectedSticker,
+                    hiddenFrom: hiddenFromIds,
                 });
             });
 
@@ -284,9 +304,35 @@ const CreateStory = () => {
                     <Typo size={17} fontWeight="800" color={colors.neutral900} textProps={{ numberOfLines: 1 }}>
                         Story Studio
                     </Typo>
-                    <Typo size={11} color={colors.neutral400} fontWeight="500" textProps={{ numberOfLines: 1 }}>
-                        Share for 24 hours
-                    </Typo>
+                    <TouchableOpacity
+                        onPress={() => {
+                            hapticTap('light');
+                            setShowPrivacyModal(true);
+                        }}
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            backgroundColor: hiddenFromIds.length > 0 ? '#fff1f2' : colors.neutral100,
+                            paddingHorizontal: scale(9),
+                            paddingVertical: 3,
+                            borderRadius: radius.full,
+                            marginTop: 2,
+                        }}
+                    >
+                        <Icons.EyeSlash
+                            size={11}
+                            color={hiddenFromIds.length > 0 ? colors.rose : colors.neutral500}
+                            weight="bold"
+                        />
+                        <Typo
+                            size={10.5}
+                            fontWeight="700"
+                            color={hiddenFromIds.length > 0 ? colors.rose : colors.neutral500}
+                        >
+                            {hiddenFromIds.length > 0 ? `Hidden (${hiddenFromIds.length})` : 'Hide From...'}
+                        </Typo>
+                    </TouchableOpacity>
                 </View>
 
                 <TouchableOpacity
@@ -634,6 +680,31 @@ const CreateStory = () => {
                     </Animated.View>
                 )}
             </ScrollView>
+
+            <StoryPrivacyModal
+                visible={showPrivacyModal}
+                selectedIds={hiddenFromIds}
+                currentUserId={currentUser?.id}
+                onClose={() => setShowPrivacyModal(false)}
+                onSave={async (nextIds) => {
+                    setHiddenFromIds(nextIds);
+                    if (isSocketConnected()) {
+                        updatePrivacy({
+                            storyHiddenFrom: nextIds,
+                            storyPrivacy: nextIds.length > 0 ? 'except' : 'everyone',
+                        });
+                    }
+                    await persistPreferencesPatch(
+                        {
+                            privacy: {
+                                storyPrivacy: nextIds.length > 0 ? 'except' : 'everyone',
+                                storyHiddenFrom: nextIds,
+                            } as any,
+                        },
+                        { userId: currentUser?.id }
+                    );
+                }}
+            />
         </KeyboardAvoidingView>
     );
 };
