@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, Upload, Sparkles, Image as ImageIcon, Type } from "lucide-react";
 import { uploadMediaToCloudinary } from "../../services/mediaService";
-import { bubblyAlert } from "../common/BubblyDialog";
+import { bydropAlert } from "../common/BydropDialog";
 
 interface CreateStoryModalProps {
   onClose: () => void;
@@ -14,7 +14,7 @@ interface CreateStoryModalProps {
 }
 
 const BG_GRADIENTS = [
-  "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)", // Bubbly Honey Amber
+  "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)", // Bydrop Honey Amber
   "linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)", // Cyan Blue
   "linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%)", // Sunset Violet
   "linear-gradient(135deg, #10b981 0%, #059669 100%)", // Emerald Glow
@@ -80,10 +80,10 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ onClose, onS
           });
           onClose();
         } else {
-          bubblyAlert("Upload Failed", "Story media upload failed.", { variant: "danger" });
+          bydropAlert("Upload Failed", "Story media upload failed.", { variant: "danger" });
         }
       } catch {
-        bubblyAlert("Story Creation Failed", "Could not publish your story right now.", { variant: "danger" });
+        bydropAlert("Story Creation Failed", "Could not publish your story right now.", { variant: "danger" });
       } finally {
         setUploading(false);
       }

@@ -10,7 +10,7 @@ import { MessageStream } from "./components/chat/MessageStream";
 import { MessageInput } from "./components/chat/MessageInput";
 import { Lightbox } from "./components/common/Lightbox";
 import { ToastContainer, ToastMessage } from "./components/common/Toast";
-import { bubblyAlert, bubblyConfirm } from "./components/common/BubblyDialog";
+import { bydropAlert, bydropConfirm } from "./components/common/BydropDialog";
 import { StoryViewerModal } from "./components/stories/StoryViewerModal";
 import { CreateStoryModal } from "./components/stories/CreateStoryModal";
 import { IncomingCallModal } from "./components/calls/IncomingCallModal";
@@ -88,9 +88,9 @@ import {
 } from "./socket/socketEvents";
 import { MessageSquare, Sparkles } from "lucide-react";
 
-const LOCKED_STORAGE_KEY = "bubbly_locked_chats";
-const CACHED_CONVERSATIONS_KEY = "bubbly_cache_conversations";
-const CACHED_STORIES_KEY = "bubbly_cache_stories";
+const LOCKED_STORAGE_KEY = "bydrop_locked_chats";
+const CACHED_CONVERSATIONS_KEY = "bydrop_cache_conversations";
+const CACHED_STORIES_KEY = "bydrop_cache_stories";
 
 export const App: React.FC = () => {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -245,7 +245,7 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteConversation = async (convId: string) => {
-    const confirmed = await bubblyConfirm({
+    const confirmed = await bydropConfirm({
       title: "Delete Conversation",
       message: "Are you sure you want to delete this conversation?",
       confirmText: "Delete",
@@ -769,7 +769,7 @@ export const App: React.FC = () => {
   // Delete message
   const handleDelete = async (messageId: string) => {
     if (!activeConversation) return;
-    const confirmed = await bubblyConfirm({
+    const confirmed = await bydropConfirm({
       title: "Delete Message",
       message: "Delete this message for everyone?",
       confirmText: "Delete",
@@ -861,7 +861,7 @@ export const App: React.FC = () => {
         : null;
 
     if (!partner) {
-      bubblyAlert("Group Calls Unavailable", "Group calls are currently unavailable. Call a 1-on-1 contact.", {
+      bydropAlert("Group Calls Unavailable", "Group calls are currently unavailable. Call a 1-on-1 contact.", {
         variant: "amber",
       });
       return;
@@ -882,7 +882,7 @@ export const App: React.FC = () => {
           <Sparkles className="w-9 h-9" />
         </div>
         <h2 className="text-xl font-extrabold text-stone-900 dark:text-white">
-          Bubbly
+          Bydrop
         </h2>
         <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold mt-1">
           Connecting to real-time chat network...
@@ -1048,7 +1048,7 @@ export const App: React.FC = () => {
             />
           </>
         ) : (
-          // Authentic Bubbly Empty State on Desktop
+          // Authentic Bydrop Empty State on Desktop
           <div className="relative h-full flex flex-col items-center justify-center text-center p-8 select-none bg-[#FAF5EE] dark:bg-[#121214] overflow-hidden">
             {/* Background pattern wallpaper */}
             <div
@@ -1063,7 +1063,7 @@ export const App: React.FC = () => {
               <div className="w-28 h-28 rounded-[36px] bg-[#fef3c7] dark:bg-amber-500/20 text-[#d97706] flex items-center justify-center shadow-xl shadow-amber-500/10 mb-6 border border-[#f59e0b]/30">
                 <img
                   src="/logo-glow.png"
-                  alt="Bubbly"
+                  alt="Bydrop"
                   className="w-16 h-16 object-contain drop-shadow"
                   onError={(e) => {
                     (e.target as HTMLElement).style.display = "none";
@@ -1073,7 +1073,7 @@ export const App: React.FC = () => {
 
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#fef3c7] dark:bg-amber-500/20 text-[#d97706] text-xs font-black tracking-wider uppercase mb-3">
                 <Sparkles className="w-3.5 h-3.5 fill-current" />
-                V3.2.0 • Real-Time Linked Network
+                V5.0.0 • Real-Time Linked Network
               </div>
 
               <h2 className="text-3xl font-black text-stone-900 dark:text-white tracking-tight mb-3">
@@ -1081,7 +1081,7 @@ export const App: React.FC = () => {
               </h2>
 
               <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed mb-8 font-medium">
-                Seamlessly synchronized with your Bubbly mobile app. Send instant messages, share voice notes, post stories, and place HD calls across all your devices.
+                Seamlessly synchronized with your Bydrop mobile app. Send instant messages, share voice notes, post stories, and place HD calls across all your devices.
               </p>
 
               <button
@@ -1157,7 +1157,7 @@ export const App: React.FC = () => {
             if (conv) {
               startCall(conv._id, targetId, { id: targetId, name, avatar }, kind);
             } else {
-              bubblyAlert("Start a Chat First", "Start a chat with this contact before placing a call.", {
+              bydropAlert("Start a Chat First", "Start a chat with this contact before placing a call.", {
                 variant: "amber",
               });
             }

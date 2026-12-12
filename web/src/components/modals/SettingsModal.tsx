@@ -22,7 +22,7 @@ import {
   Code2,
 } from "lucide-react";
 import { uploadMediaToCloudinary } from "../../services/mediaService";
-import { bubblyAlert, bubblyConfirm } from "../common/BubblyDialog";
+import { bydropAlert, bydropConfirm } from "../common/BydropDialog";
 
 interface SettingsModalProps {
   onClose: () => void;
@@ -49,7 +49,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onOpenVau
           updateUser({ avatar: res.data.url });
         }
       } catch {
-        bubblyAlert("Upload Failed", "Avatar upload failed. Please try again.", { variant: "danger" });
+        bydropAlert("Upload Failed", "Avatar upload failed. Please try again.", { variant: "danger" });
       } finally {
         setUploading(false);
       }
@@ -72,7 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onOpenVau
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
             <h3 className="font-extrabold text-base text-stone-900 dark:text-white">
-              Settings & About Bubbly
+              Settings & About Bydrop
             </h3>
           </div>
           <button
@@ -249,7 +249,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onOpenVau
             {/* Links & Repository */}
             <div className="grid grid-cols-2 gap-2 text-xs font-bold">
               <a
-                href="https://github.com/Tanjiro-77/bubbly-chatapp"
+                href="https://github.com/Tanjiro-77/bydrop"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 p-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-stone-800 dark:text-zinc-200 transition"
@@ -269,9 +269,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onOpenVau
           <div className="pt-2">
             <button
               onClick={async () => {
-                const confirmed = await bubblyConfirm({
+                const confirmed = await bydropConfirm({
                   title: "Log Out",
-                  message: "Are you sure you want to log out of Bubbly?",
+                  message: "Are you sure you want to log out of Bydrop?",
                   confirmText: "Log Out",
                   variant: "danger",
                 });

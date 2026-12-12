@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 
-type ThemeMode = "light" | "dark" | "bubbly";
+type ThemeMode = "light" | "dark" | "bydrop";
 
 interface ThemeContextType {
   theme: ThemeMode;
@@ -14,11 +14,15 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
-    return (localStorage.getItem("bubbly_theme") as ThemeMode) || "light";
+    // Check new key first, fall back to legacy for backward compatibility
+    return (localStorage.getItem("bydrop_theme") as ThemeMode) ||
+           (localStorage.getItem("bubbly_theme") as ThemeMode) ||
+           "light";
   });
 
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
-    const s = localStorage.getItem("bubbly_sound_enabled");
+    // Check new key first, fall back to legacy for backward compatibility
+    const s = localStorage.getItem("bydrop_sound_enabled") || localStorage.getItem("bubbly_sound_enabled");
     return s !== null ? s === "true" : true;
   });
 
@@ -27,12 +31,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.classList.remove("light", "dark", "bubbly");
     if (theme === "dark") {
       root.classList.add("dark");
-    } else if (theme === "bubbly") {
+    } else if (theme === "bydrop") {
       root.classList.add("dark", "bubbly-mode");
     } else {
       root.classList.add("light");
     }
-    localStorage.setItem("bubbly_theme", theme);
+    localStorage.setItem("bydrop_theme", theme);
+    localStorage.removeItem("bubbly_theme");
   }, [theme]);
 
   const setTheme = (t: ThemeMode) => setThemeState(t);
@@ -43,7 +48,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setSoundEnabled = (enabled: boolean) => {
     setSoundEnabledState(enabled);
-    localStorage.setItem("bubbly_sound_enabled", String(enabled));
+    localStorage.setItem("bydrop_sound_enabled", String(enabled));
+    localStorage.removeItem("bubbly_sound_enabled");
   };
 
   return (

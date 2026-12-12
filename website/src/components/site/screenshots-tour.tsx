@@ -45,7 +45,7 @@ export function ScreenshotsTour() {
             Live App Gallery
           </span>
           <h2 className="font-display text-3xl font-extrabold sm:text-5xl">
-            See Bubbly in action.
+            See Bydrop in action.
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-muted-foreground sm:text-lg">
             Real captured screens from our {APP_VERSION} Android production build.

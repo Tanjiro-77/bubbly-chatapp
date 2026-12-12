@@ -1,8 +1,8 @@
-# Bubbly Website 💛
+# Bydrop Website 💛
 
-**v4.1.5** · TanStack Start · React · TypeScript · Vite
+**v5.0.0** · TanStack Start · React · TypeScript · Vite
 
-The marketing & feature-showcase landing page for the Bubbly messaging app, deployed to Vercel at [bubbly-chatapp.vercel.app](https://bubbly-chatapp.vercel.app/).
+The marketing & feature-showcase landing page for the Bydrop messaging app, deployed to Vercel at [bydrop.vercel.app](https://bydrop.vercel.app/).
 
 ---
 
@@ -16,7 +16,7 @@ npm run build    # production build
 
 ---
 
-## What's Showcased (v4.1.5)
+## What's Showcased (v5.0.0)
 
 - Required phone **and** email at sign-up — both enforced across all onboarding flows.
 - Two-tier chat cache for instant message rendering.

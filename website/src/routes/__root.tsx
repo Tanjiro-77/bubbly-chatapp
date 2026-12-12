@@ -47,7 +47,7 @@ function NotFoundComponent() {
           {/* Top shimmer line */}
           <div className="absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-primary/60 to-transparent" />
 
-          {/* Bubbly logo watermark */}
+          {/* Bydrop logo watermark */}
           <div className="pointer-events-none absolute right-6 top-6 opacity-5 select-none">
             <img src="/icon-foreground.png" alt="" className="h-24 w-24" />
           </div>
@@ -101,7 +101,7 @@ function NotFoundComponent() {
 
           {/* Bottom tag */}
           <p className="mt-8 font-mono text-[10px] tracking-[0.2em] uppercase text-muted-foreground/40">
-            Bubbly · Error 404
+            Bydrop · Error 404
           </p>
 
           {/* Bottom shimmer line */}
@@ -222,7 +222,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           </div>
 
           <p className="mt-8 font-mono text-[10px] tracking-[0.2em] uppercase text-muted-foreground/40">
-            Bubbly · Runtime Error
+            Bydrop · Runtime Error
           </p>
 
           {/* Bottom shimmer */}
@@ -247,15 +247,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Bubbly v3.4 — Connect Beyond Messages" },
+      { title: "Bydrop v5.0 — Connect Beyond Messages" },
       {
         name: "description",
         content:
-          "Bubbly is a full-stack, real-time messaging application for conversations, groups, stories, background push notifications, and Agora voice/video communication.",
+          "Bydrop is a full-stack, real-time messaging application for conversations, groups, stories, background push notifications, and Agora voice/video communication.",
       },
       { name: "author", content: "Arnav Khari" },
       { name: "theme-color", content: "#f59e0b" },
-      { property: "og:title", content: "Bubbly v3.4 — Connect Beyond Messages" },
+      { property: "og:title", content: "Bydrop v5.0 — Connect Beyond Messages" },
       {
         property: "og:description",
         content:
@@ -285,7 +285,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootShell({ children }: { children: ReactNode }) {
   const themeInitScript = `
     try {
-      var saved = localStorage.getItem('bubbly-theme');
+      var saved = localStorage.getItem('bydrop-theme');
       var dark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
       if (dark) document.documentElement.classList.add('dark');
     } catch (e) {}

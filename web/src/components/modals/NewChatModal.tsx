@@ -19,7 +19,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { uploadMediaToCloudinary } from "../../services/mediaService";
-import { bubblyAlert } from "../common/BubblyDialog";
+import { bydropAlert } from "../common/BydropDialog";
 
 interface NewChatModalProps {
   currentUserId: string;
@@ -27,7 +27,7 @@ interface NewChatModalProps {
   onCreated: (conv: any) => void;
 }
 
-const CACHED_CONTACTS_KEY = "bubbly_cache_contacts";
+const CACHED_CONTACTS_KEY = "bydrop_cache_contacts";
 
 export const NewChatModal: React.FC<NewChatModalProps> = ({
   currentUserId,
@@ -70,7 +70,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
       if (pendingCreateRef.current) {
         pendingCreateRef.current = false;
         setIsLoading(false);
-        bubblyAlert("Connection Timeout", "Could not start conversation. Please check your connection and try again.", {
+        bydropAlert("Connection Timeout", "Could not start conversation. Please check your connection and try again.", {
           variant: "danger",
         });
       }
@@ -106,7 +106,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
         onCreatedRef.current(res.data);
         onCloseRef.current();
       } else if (res?.msg) {
-        bubblyAlert("Unable to Start Chat", res.msg, { variant: "danger" });
+        bydropAlert("Unable to Start Chat", res.msg, { variant: "danger" });
       }
     };
 
@@ -141,7 +141,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
       toggleParticipant(targetId);
     } else {
       if (!isSocketConnected()) {
-        bubblyAlert("Offline", "Connect to the internet to start a chat.", { variant: "amber" });
+        bydropAlert("Offline", "Connect to the internet to start a chat.", { variant: "amber" });
         return;
       }
       pendingCreateRef.current = true;
@@ -158,13 +158,13 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!groupName.trim() || selectedParticipants.length < 1) {
-      bubblyAlert("Group Details Required", "Please enter a group name and select at least one contact.", {
+      bydropAlert("Group Details Required", "Please enter a group name and select at least one contact.", {
         variant: "amber",
       });
       return;
     }
     if (!isSocketConnected()) {
-      bubblyAlert("Offline", "Connect to the internet to create a group.", { variant: "amber" });
+      bydropAlert("Offline", "Connect to the internet to create a group.", { variant: "amber" });
       return;
     }
 
@@ -190,7 +190,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
           setGroupAvatar(res.data.url);
         }
       } catch {
-        bubblyAlert("Upload Failed", "Avatar upload failed. Please try again.", { variant: "danger" });
+        bydropAlert("Upload Failed", "Avatar upload failed. Please try again.", { variant: "danger" });
       } finally {
         setUploadingAvatar(false);
       }

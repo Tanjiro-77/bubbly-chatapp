@@ -28,17 +28,17 @@ const CONTACT_EMAIL = "arnavkhari.77@gmail.com";
 export const Route = createFileRoute("/privacy-policy")({
   head: () => ({
     meta: [
-      { title: `Privacy Policy — Bubbly (${PACKAGE_ID})` },
+      { title: `Privacy Policy — Bydrop (${PACKAGE_ID})` },
       {
         name: "description",
         content:
-          "Official Privacy Policy for Bubbly mobile application (com.arnav5569.chat). Details on data collection, permissions, third-party services, data deletion, and PhonePe Indus Appstore compliance.",
+          "Official Privacy Policy for Bydrop mobile application (com.arnav5569.chat). Details on data collection, permissions, third-party services, data deletion, and PhonePe Indus Appstore compliance.",
       },
-      { property: "og:title", content: "Privacy Policy — Bubbly" },
+      { property: "og:title", content: "Privacy Policy — Bydrop" },
       {
         property: "og:description",
         content:
-          "Transparent privacy policy, permissions breakdown, and user data rights for Bubbly.",
+          "Transparent privacy policy, permissions breakdown, and user data rights for Bydrop.",
       },
       { property: "og:type", content: "article" },
     ],
@@ -67,7 +67,7 @@ const permissionsList = [
   {
     permission: "Contacts",
     purpose:
-      "Match phone numbers from your address book with registered Bubbly users when you tap Sync Contacts.",
+      "Match phone numbers from your address book with registered Bydrop users when you tap Sync Contacts.",
     required: "Optional (opt-in only)",
   },
   {
@@ -86,7 +86,7 @@ const permissionsList = [
 
 const thirdPartyServices = [
   {
-    name: "MongoDB Atlas / Bubbly Backend",
+    name: "MongoDB Atlas / Bydrop Backend",
     role: "Stores user accounts, public key directory, and end-to-end encrypted message ciphertext (never plaintext E2EE messages).",
   },
   {
@@ -129,7 +129,7 @@ export function PrivacyPolicyPage() {
       <PageHero
         eyebrow="Legal & Compliance"
         title="Privacy Policy"
-        text="Clear, plain-language explanation of what data Bubbly collects, how it is protected, and how you control your information — prepared for PhonePe Indus Appstore & user transparency."
+        text="Clear, plain-language explanation of what data Bydrop collects, how it is protected, and how you control your information — prepared for PhonePe Indus Appstore & user transparency."
         badge={`Effective ${EFFECTIVE_DATE}`}
       />
 
@@ -158,7 +158,7 @@ export function PrivacyPolicyPage() {
                   App Verification Details
                 </p>
                 <div className="mt-2 space-y-1 text-xs">
-                  <p className="text-foreground font-semibold">Bubbly ({APP_VERSION})</p>
+                  <p className="text-foreground font-semibold">Bydrop ({APP_VERSION})</p>
                   <p className="font-mono text-[11px] text-muted-foreground">{PACKAGE_ID}</p>
                   <p className="text-muted-foreground">Developer: {DEVELOPER_NAME}</p>
                 </div>
@@ -219,14 +219,14 @@ export function PrivacyPolicyPage() {
                 </h2>
               </div>
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                This Privacy Policy explains how <strong>Bubbly</strong> (Android package ID{" "}
+                This Privacy Policy explains how <strong>Bydrop</strong> (Android package ID{" "}
                 <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
                   {PACKAGE_ID}
                 </code>
                 ), developed and maintained by <strong>{DEVELOPER_NAME}</strong> ("we", "our",
-                "us"), collects, uses, stores, and protects your information when you use the Bubbly
+                "us"), collects, uses, stores, and protects your information when you use the Bydrop
                 mobile application, web application, or related services. By creating an account or
-                using Bubbly, you agree to the practices described in this policy.
+                using Bydrop, you agree to the practices described in this policy.
               </p>
             </article>
 
@@ -261,7 +261,7 @@ export function PrivacyPolicyPage() {
                   <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     Call logs (caller, recipient, call type, timestamp, status, and duration). Live
                     audio and video streams are transmitted via Agora RTC and are{" "}
-                    <strong>never recorded</strong> by Bubbly.
+                    <strong>never recorded</strong> by Bydrop.
                   </p>
                 </div>
                 <div className="rounded-2xl border border-border bg-surface p-4">
@@ -287,7 +287,7 @@ export function PrivacyPolicyPage() {
                 </h2>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                Bubbly requests device permissions strictly when needed for the specific feature you
+                Bydrop requests device permissions strictly when needed for the specific feature you
                 invoke. You can manage or revoke any permission at any time from{" "}
                 <strong>Settings → App Permissions</strong> or your device system settings.
               </p>
@@ -334,7 +334,7 @@ export function PrivacyPolicyPage() {
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 We <strong>do not sell, rent, or trade</strong> your personal data to advertisers or
                 data brokers. Data is processed only by essential infrastructure providers strictly
-                required to operate Bubbly's features:
+                required to operate Bydrop's features:
               </p>
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
                 {thirdPartyServices.map((svc) => (
@@ -377,7 +377,7 @@ export function PrivacyPolicyPage() {
                     <strong>Email Deletion Request:</strong> You can also request complete deletion
                     of your account and associated personal data by emailing{" "}
                     <a
-                      href={`mailto:${CONTACT_EMAIL}?subject=Bubbly%20Account%20Deletion%20Request`}
+                      href={`mailto:${CONTACT_EMAIL}?subject=Bydrop%20Account%20Deletion%20Request`}
                       className="font-semibold text-primary underline"
                     >
                       {CONTACT_EMAIL}
@@ -398,7 +398,7 @@ export function PrivacyPolicyPage() {
                 </h2>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                Bubbly is not directed to children under the age of 13 (or under the applicable age
+                Bydrop is not directed to children under the age of 13 (or under the applicable age
                 of digital consent in your jurisdiction, including under India's Digital Personal
                 Data Protection Act, 2023). We do not knowingly collect personal information from
                 children without verifiable parental consent. If you believe a minor has provided
@@ -427,7 +427,7 @@ export function PrivacyPolicyPage() {
                     Grievance Officer
                   </p>
                   <p className="text-sm font-bold text-foreground">{DEVELOPER_NAME}</p>
-                  <p className="text-muted-foreground">Application: Bubbly ({PACKAGE_ID})</p>
+                  <p className="text-muted-foreground">Application: Bydrop ({PACKAGE_ID})</p>
                   <p className="text-muted-foreground">
                     Response SLA: Acknowledged within 48 hours; resolved within 15 days
                   </p>
@@ -441,7 +441,7 @@ export function PrivacyPolicyPage() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <a
-                      href={`mailto:${CONTACT_EMAIL}?subject=Bubbly%20Privacy%20Inquiry`}
+                      href={`mailto:${CONTACT_EMAIL}?subject=Bydrop%20Privacy%20Inquiry`}
                       className="btn-base btn-primary px-4! py-2! text-xs!"
                     >
                       <Mail className="h-3.5 w-3.5" /> Email Privacy Team

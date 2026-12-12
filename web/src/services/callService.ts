@@ -2,7 +2,7 @@ import { API_URL } from "../constants";
 
 export const getAgoraToken = async (callId: string, channelName: string) => {
   try {
-    const token = localStorage.getItem("bubbly_token");
+    const token = localStorage.getItem("bydrop_token") || localStorage.getItem("bubbly_token");
     if (!token) return { success: false, msg: "Auth token not found" };
 
     const res = await fetch(`${API_URL}/api/call/token`, {
@@ -21,7 +21,7 @@ export const getAgoraToken = async (callId: string, channelName: string) => {
 
 export const getCallHistory = async (page = 0) => {
   try {
-    const token = localStorage.getItem("bubbly_token");
+    const token = localStorage.getItem("bydrop_token") || localStorage.getItem("bubbly_token");
     if (!token) return { success: false, msg: "Auth token not found" };
     const res = await fetch(`${API_URL}/api/call/history?page=${page}`, {
       headers: { Authorization: `Bearer ${token}` },

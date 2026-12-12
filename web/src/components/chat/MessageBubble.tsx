@@ -24,7 +24,7 @@ import { VoicePlayer } from "./VoicePlayer";
 import { PollComponent } from "./PollComponent";
 import { formatRichContentSummary, isRichCardMessage, translateMessage } from "../../services/chatService";
 import { formatFileSize } from "../../services/mediaService";
-import { bubblyAlert } from "../common/BubblyDialog";
+import { bydropAlert } from "../common/BydropDialog";
 
 interface MessageBubbleProps {
   message: MessageProps;
@@ -108,12 +108,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       if (res.success && res.data?.translatedText) {
         setTranslatedText(res.data.translatedText);
       } else {
-        bubblyAlert("Translation Unavailable", res.msg || "Could not translate this message.", {
+        bydropAlert("Translation Unavailable", res.msg || "Could not translate this message.", {
           variant: "amber",
         });
       }
     } catch {
-      bubblyAlert("Translation Failed", "Could not translate this message right now.", {
+      bydropAlert("Translation Failed", "Could not translate this message right now.", {
         variant: "danger",
       });
     } finally {
@@ -279,7 +279,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Bubble Body with Authentic Bubbly Styles */}
+        {/* Bubble Body with Authentic Bydrop Styles */}
         <div
           className={`relative px-4 py-2.5 rounded-3xl text-sm transition-all duration-150 select-text ${
             isMe

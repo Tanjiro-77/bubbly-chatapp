@@ -103,7 +103,7 @@ export function E2EEShowcase() {
               <div className="flex items-center justify-between gap-2 mb-4">
                 <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-500">
                   <ShieldCheck className="h-4 w-4" />
-                  2. Bubbly Server Relay
+                  2. Bydrop Server Relay
                 </span>
                 <button
                   type="button"

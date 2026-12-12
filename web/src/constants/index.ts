@@ -1,7 +1,7 @@
 // Web Configuration matching Mobile
 export const API_URL =
   import.meta.env.VITE_API_URL ||
-  "https://bubbly-chatapp-production.up.railway.app";
+  "https://bydrop-production.up.railway.app";
 
 export const CLOUDINARY_CLOUD_NAME =
   import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "dafb37rpe";

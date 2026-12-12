@@ -52,8 +52,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       },
       {
         id: "download",
-        label: "Download Bubbly APK",
-        subtitle: "Get v4.2.1 for Android & Indus Appstore guide",
+        label: "Download Bydrop APK",
+        subtitle: "Get v5.0.0 for Android & Indus Appstore guide",
         group: "Pages",
         icon: Download,
         action: () => navigate({ to: "/download" }),
@@ -99,8 +99,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         action: () => {
           const isDark = !document.documentElement.classList.contains("dark");
           document.documentElement.classList.toggle("dark", isDark);
-          localStorage.setItem("bubbly-theme", isDark ? "dark" : "light");
-          window.dispatchEvent(new CustomEvent("bubbly-theme-change", { detail: isDark }));
+          localStorage.setItem("bydrop-theme", isDark ? "dark" : "light");
+          localStorage.removeItem("bubbly-theme");
+          window.dispatchEvent(new CustomEvent("bydrop-theme-change", { detail: isDark }));
         },
       },
       {
@@ -116,7 +117,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       {
         id: "apk",
         label: "Direct Download APK",
-        subtitle: "Download latest Bubbly Android release",
+        subtitle: "Download latest Bydrop Android release",
         group: "Actions",
         icon: Download,
         action: () => {

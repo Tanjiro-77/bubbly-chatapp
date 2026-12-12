@@ -53,15 +53,15 @@ import {
 } from "lucide-react";
 import { sounds } from "@/lib/sound";
 
-export const APP_VERSION = "v4.2.1";
+export const APP_VERSION = "v5.0.0";
 export const PACKAGE_ID = "com.arnav5569.chat";
 export const APK_DOWNLOAD_LINK =
-  "https://github.com/Tanjiro-77/bubbly-chatapp/releases/download/Bubbly_v4.2.1/Bubbly_v4.2.1.apk";
+  "https://github.com/Tanjiro-77/bydrop/releases/download/Bydrop_v5.0.0/Bydrop_v5.0.0.apk";
 export const APK_BACKUP_DOWNLOAD_LINK =
-  "https://github.com/Tanjiro-77/bubbly-chatapp/releases/latest";
-export const GITHUB_URL = "https://github.com/Tanjiro-77/bubbly-chatapp";
+  "https://github.com/Tanjiro-77/bydrop/releases/latest";
+export const GITHUB_URL = "https://github.com/Tanjiro-77/bydrop";
 export const FEEDBACK_EMAIL =
-  "mailto:arnavkhari.77@gmail.com?subject=Bubbly%20v4.2.1%20Feedback&body=Hi%20Arnav%2C%0A%0AHere%27s%20my%20feedback%20on%20Bubbly%20v4.2.1%3A%0A%0A-%20%5BDescribe%20the%20feedback%2C%20idea%20or%20bug%5D%0A%0ADevice%3A%20%5BYour%20phone%20model%5D%0AAndroid%20%2F%20iOS%20version%3A%20%5BVersion%5D%0A%0AThanks%21";
+  "mailto:arnavkhari.77@gmail.com?subject=Bydrop%20v5.0.0%20Feedback&body=Hi%20Arnav%2C%0A%0AHere%27s%20my%20feedback%20on%20Bydrop%20v5.0.0%3A%0A%0A-%20%5BDescribe%20the%20feedback%2C%20idea%20or%20bug%5D%0A%0ADevice%3A%20%5BYour%20phone%20model%5D%0AAndroid%20%2F%20iOS%20version%3A%20%5BVersion%5D%0A%0AThanks%21";
 export const DEVELOPER_NAME = "Arnav Khari";
 
 export const featureGroups = [
@@ -127,7 +127,7 @@ export const featureGroups = [
       {
         icon: Volume2,
         title: "4 Custom Incoming Call Ringtones",
-        text: "Audition and choose from 4 built-in ringtones (Classic Bubbly, Crisp Horizon, Pulse Wave, Celestial Bells) in Settings.",
+        text: "Audition and choose from 4 built-in ringtones (Classic Bydrop, Crisp Horizon, Pulse Wave, Celestial Bells) in Settings.",
       },
       {
         icon: Bell,
@@ -150,7 +150,7 @@ export const featureGroups = [
       {
         icon: Lock,
         title: "Biometric App Lock & PIN Vault",
-        text: "Protect Bubbly with biometric/passcode lock and store private notes inside a dedicated PIN-protected Vault.",
+        text: "Protect Bydrop with biometric/passcode lock and store private notes inside a dedicated PIN-protected Vault.",
       },
       {
         icon: Eye,
@@ -170,7 +170,7 @@ export const featureGroups = [
       {
         icon: QrCode,
         title: "QR Profiles & Phonebook Sync",
-        text: "Share your personal Bubbly QR code or sync phonebook contacts to find registered users by phone number in one tap.",
+        text: "Share your personal Bydrop QR code or sync phonebook contacts to find registered users by phone number in one tap.",
       },
     ],
   },
@@ -286,13 +286,13 @@ export const featureGroups = [
       },
       {
         icon: ArrowUpRight,
-        title: "Custom Deep Links (bubbly://)",
+        title: "Custom Deep Links (bydrop://)",
         text: "Direct deep-link integration for opening specific conversations and invitations.",
       },
     ],
   },
   {
-    name: "v4.2.1 AI Transcription, Durable Sync & Calling",
+    name: "v5.0.0 AI Transcription, Durable Sync & Calling",
     badge: "New in 4.2.1",
     color: "from-amber-500/25 to-yellow-500/10",
     textCol: "text-amber-500",
@@ -389,7 +389,7 @@ export const featureGroups = [
   },
   {
     name: "Organization, Status & Personalization",
-    badge: "Your Bubbly",
+    badge: "Your Bydrop",
     color: "from-rose-500/20 to-fuchsia-500/10",
     textCol: "text-rose-400",
     items: [
@@ -452,7 +452,7 @@ export const techStack = [
 export const appScreenshots = [
   {
     src: "/screenshots/01.png",
-    title: "Meet Bubbly — Welcome Experience",
+    title: "Meet Bydrop — Welcome Experience",
     tag: "Onboarding",
     desc: "Warm Honey Amber welcome screen introducing Instant Sync, HD Calls, and Live Translation.",
   },
@@ -663,8 +663,8 @@ export function ThemeToggle() {
 
   useEffect(() => {
     const isDark =
-      localStorage.getItem("bubbly-theme") === "dark" ||
-      (!("bubbly-theme" in localStorage) &&
+      localStorage.getItem("bydrop-theme") === "dark" ||
+      (!("bydrop-theme" in localStorage) &&
         window.matchMedia("(prefers-color-scheme: dark)").matches);
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
@@ -673,8 +673,8 @@ export function ThemeToggle() {
       const next = Boolean((e as CustomEvent).detail);
       setDark(next);
     };
-    window.addEventListener("bubbly-theme-change", onThemeChange);
-    return () => window.removeEventListener("bubbly-theme-change", onThemeChange);
+    window.addEventListener("bydrop-theme-change", onThemeChange);
+    return () => window.removeEventListener("bydrop-theme-change", onThemeChange);
   }, []);
 
   const toggle = () => {
@@ -682,8 +682,8 @@ export function ThemeToggle() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("bubbly-theme", next ? "dark" : "light");
-    window.dispatchEvent(new CustomEvent("bubbly-theme-change", { detail: next }));
+    localStorage.setItem("bydrop-theme", next ? "dark" : "light");
+    window.dispatchEvent(new CustomEvent("bydrop-theme-change", { detail: next }));
   };
 
   return (
@@ -786,12 +786,12 @@ export function SiteHeader({ onOpenCommand }: { onOpenCommand?: () => void }) {
             />
             <img
               src="/icon-foreground.png"
-              alt="Bubbly"
+              alt="Bydrop"
               className="relative h-8 w-8 rounded-xl object-contain"
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="font-display text-lg font-extrabold tracking-tight">Bubbly</span>
+            <span className="font-display text-lg font-extrabold tracking-tight">Bydrop</span>
             <span className="rounded-full bg-primary/20 px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
               {APP_VERSION}
             </span>
@@ -843,7 +843,7 @@ export function SiteHeader({ onOpenCommand }: { onOpenCommand?: () => void }) {
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
-            aria-label="Star Bubbly on GitHub"
+            aria-label="Star Bydrop on GitHub"
             onClick={() => sounds.playTap()}
             className="btn-base btn-ghost-outline hidden! h-9 w-9 p-0! sm:inline-flex!"
           >
@@ -949,7 +949,7 @@ export function CtaBand() {
           />
           <img
             src="/icon-foreground.png"
-            alt="Bubbly"
+            alt="Bydrop"
             className="relative float-soft h-24 w-24 rounded-3xl object-contain drop-shadow-2xl"
           />
         </div>
@@ -975,7 +975,7 @@ export function CtaBand() {
         <div className="mx-auto my-8 h-1 w-24 rounded-full bg-linear-to-r from-transparent via-white/40 to-transparent" />
 
         <div className="relative flex flex-wrap justify-center gap-4">
-          <DownloadButton label="Download Bubbly APK" />
+          <DownloadButton label="Download Bydrop APK" />
           <a
             href={GITHUB_URL}
             target="_blank"
@@ -1014,12 +1014,12 @@ export function SiteFooter() {
               />
               <img
                 src="/icon-foreground.png"
-                alt="Bubbly"
+                alt="Bydrop"
                 className="relative h-10 w-10 rounded-xl object-contain"
               />
             </div>
             <div>
-              <p className="font-display text-xl font-extrabold tracking-tight">Bubbly</p>
+              <p className="font-display text-xl font-extrabold tracking-tight">Bydrop</p>
               <p className="text-xs text-muted-foreground">Connect Beyond Messages.</p>
             </div>
           </div>
@@ -1149,7 +1149,7 @@ export function SiteFooter() {
       <div className="relative mx-auto mt-14 max-w-6xl border-t border-border pt-6">
         <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
           <p>
-            © {new Date().getFullYear()} Bubbly. Built with passion and TypeScript by{" "}
+            © {new Date().getFullYear()} Bydrop. Built with passion and TypeScript by{" }
             {DEVELOPER_NAME}.
           </p>
           <p className="font-mono text-[10px] tracking-[0.2em] uppercase text-muted-foreground/60">

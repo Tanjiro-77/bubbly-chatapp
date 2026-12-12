@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 
-export type BubblyDialogVariant = "amber" | "danger" | "success" | "info";
+export type BydropDialogVariant = "amber" | "danger" | "success" | "info";
 
 interface DialogRequest {
   id: number;
@@ -18,7 +18,7 @@ interface DialogRequest {
   message: string;
   confirmText: string;
   cancelText: string;
-  variant: BubblyDialogVariant;
+  variant: BydropDialogVariant;
   resolve: (result: boolean) => void;
 }
 
@@ -30,7 +30,7 @@ function notifyDialogListeners() {
   listeners.forEach((fn) => fn());
 }
 
-function inferVariant(text: string): BubblyDialogVariant {
+function inferVariant(text: string): BydropDialogVariant {
   const lower = text.toLowerCase();
   if (
     /\b(delete|remove|block|logout|log out|leave|failed|error|required|could not|unavailable|deny|denied|warning)\b/.test(
@@ -45,7 +45,7 @@ function inferVariant(text: string): BubblyDialogVariant {
   return "amber";
 }
 
-function inferTitle(message: string, variant: BubblyDialogVariant): string {
+function inferTitle(message: string, variant: BydropDialogVariant): string {
   const lower = message.toLowerCase();
   if (lower.includes("microphone") || lower.includes("camera")) return "Permission Required";
   if (lower.includes("call")) return "Call Notice";
@@ -56,17 +56,17 @@ function inferTitle(message: string, variant: BubblyDialogVariant): string {
   if (lower.includes("blocked")) return "Contact Blocked";
   if (variant === "danger") return "Heads Up";
   if (variant === "success") return "Done";
-  return "Bubbly";
+  return "Bydrop";
 }
 
 /**
  * Custom styled replacement for window.alert().
- * Supports either bubblyAlert("Message") or bubblyAlert("Title", "Message", { variant }).
+ * Supports either bydropAlert("Message") or bydropAlert("Title", "Message", { variant }).
  */
-export function bubblyAlert(
+export function bydropAlert(
   titleOrMessage: string,
   message?: string,
-  options?: { confirmText?: string; variant?: BubblyDialogVariant }
+  options?: { confirmText?: string; variant?: BydropDialogVariant }
 ): Promise<void> {
   const hasMessage = typeof message === "string" && message.length > 0;
   const resolvedMessage = hasMessage ? message! : titleOrMessage;
@@ -91,12 +91,12 @@ export function bubblyAlert(
 /**
  * Custom styled replacement for window.confirm().
  */
-export function bubblyConfirm(options: {
+export function bydropConfirm(options: {
   title: string;
   message: string;
   confirmText?: string;
   cancelText?: string;
-  variant?: BubblyDialogVariant;
+  variant?: BydropDialogVariant;
 }): Promise<boolean> {
   const variant = options.variant ?? inferVariant(`${options.title} ${options.message}`);
   return new Promise((resolve) => {
@@ -114,6 +114,14 @@ export function bubblyConfirm(options: {
   });
 }
 
+// Legacy exports for backward compatibility during transition
+export const BubblyDialogVariant = BydropDialogVariant;
+export function bubblyAlert(...args: Parameters<typeof bydropAlert>) {
+  return bydropAlert(...args);
+}
+export function bubblyConfirm(...args: Parameters<typeof bydropConfirm>) {
+  return bydropConfirm(...args);
+}
 export const BubblyDialogHost: React.FC = () => {
   const [, setTick] = useState(0);
 
@@ -174,7 +182,7 @@ export const BubblyDialogHost: React.FC = () => {
       onClick={() => closeCurrent(current.mode === "alert")}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="bubbly-dialog-title"
+      aria-labelledby="bydrop-dialog-title"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -241,11 +249,11 @@ export const BubblyDialogHost: React.FC = () => {
               : "bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400"
           }`}
         >
-          {isDanger ? (current.mode === "confirm" ? "Confirm Action" : "Attention") : isSuccess ? "Success" : "Bubbly"}
+          {isDanger ? (current.mode === "confirm" ? "Confirm Action" : "Attention") : isSuccess ? "Success" : "Bydrop"}
         </span>
 
         <h3
-          id="bubbly-dialog-title"
+          id="bydrop-dialog-title"
           className="text-lg font-extrabold text-stone-900 dark:text-white leading-snug mb-1.5"
         >
           {current.title}
@@ -282,3 +290,6 @@ export const BubblyDialogHost: React.FC = () => {
     </div>
   );
 };
+
+// Export BydropDialogHost as default for consistency
+export const BydropDialogHost = BubblyDialogHost;

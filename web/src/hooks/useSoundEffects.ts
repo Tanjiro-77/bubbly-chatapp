@@ -4,7 +4,8 @@ class SoundManager {
   private enabled: boolean = true;
 
   constructor() {
-    const stored = localStorage.getItem("bubbly_sound_enabled");
+    // Check new key first, fall back to legacy for backward compatibility
+    const stored = localStorage.getItem("bydrop_sound_enabled") || localStorage.getItem("bubbly_sound_enabled");
     this.enabled = stored !== null ? stored === "true" : true;
   }
 
@@ -26,7 +27,8 @@ class SoundManager {
 
   public setEnabled(enabled: boolean) {
     this.enabled = enabled;
-    localStorage.setItem("bubbly_sound_enabled", String(enabled));
+    localStorage.setItem("bydrop_sound_enabled", String(enabled));
+    localStorage.removeItem("bubbly_sound_enabled");
   }
 
   public isEnabled(): boolean {

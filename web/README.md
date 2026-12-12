@@ -1,10 +1,10 @@
-# Bubbly Web 💛
+# Bydrop Web 💛
 
 ### Connect Beyond Messages — Web Edition
 
-**v4.1.5** · React 19 · TypeScript · Vite · Tailwind CSS · Socket.IO
+**v5.0.0** · React 19 · TypeScript · Vite · Tailwind CSS · Socket.IO
 
-A full-stack, real-time messaging web application mirroring all features of the Bubbly mobile app.
+A full-stack, real-time messaging web application mirroring all features of the Bydrop mobile app.
 
 ---
 

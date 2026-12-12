@@ -19,7 +19,7 @@ import {
   leaveGroup,
   toggleMuteConversation,
 } from "../../socket/socketEvents";
-import { bubblyConfirm } from "../common/BubblyDialog";
+import { bydropConfirm } from "../common/BydropDialog";
 
 interface GroupDetailsDrawerProps {
   conversation: ConversationProps;
@@ -56,7 +56,7 @@ export const GroupDetailsDrawer: React.FC<GroupDetailsDrawerProps> = ({
   };
 
   const handleRemoveMember = async (targetUserId: string) => {
-    const confirmed = await bubblyConfirm({
+    const confirmed = await bydropConfirm({
       title: "Remove Member",
       message: "Are you sure you want to remove this member from the group?",
       confirmText: "Remove",
@@ -71,7 +71,7 @@ export const GroupDetailsDrawer: React.FC<GroupDetailsDrawerProps> = ({
   };
 
   const handleLeaveGroup = async () => {
-    const confirmed = await bubblyConfirm({
+    const confirmed = await bydropConfirm({
       title: "Leave Group",
       message: "Are you sure you want to leave this group?",
       confirmText: "Leave Group",

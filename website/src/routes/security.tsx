@@ -28,17 +28,17 @@ const SECURITY_EMAIL = "arnavkhari.77@gmail.com";
 export const Route = createFileRoute("/security")({
   head: () => ({
     meta: [
-      { title: `Security & Data Safety — Bubbly (${PACKAGE_ID})` },
+      { title: `Security & Data Safety — Bydrop (${PACKAGE_ID})` },
       {
         name: "description",
         content:
-          "Security architecture, encryption in transit, authentication controls, and App Store Data Safety disclosure for Bubbly (com.arnav5569.chat).",
+          "Security architecture, encryption in transit, authentication controls, and App Store Data Safety disclosure for Bydrop (com.bydrop.chat).",
       },
-      { property: "og:title", content: "Security & Data Safety — Bubbly" },
+      { property: "og:title", content: "Security & Data Safety — Bydrop" },
       {
         property: "og:description",
         content:
-          "How Bubbly secures your chats, calls, media, and account data — verified for PhonePe Indus Appstore.",
+          "How Bydrop secures your chats, calls, media, and account data — verified for PhonePe Indus Appstore.",
       },
       { property: "og:type", content: "article" },
     ],
@@ -157,7 +157,7 @@ export function SecurityPage() {
                 <ShieldCheck className="h-3.5 w-3.5 text-primary" /> Defense in Depth
               </span>
               <h2 className="mt-4 font-display text-3xl font-extrabold text-foreground sm:text-4xl">
-                How Bubbly Protects Your Data
+                How Bydrop Protects Your Data
               </h2>
             </div>
             <Link to="/privacy-policy" className="btn-base btn-ghost-outline px-4! py-2! text-xs!">
@@ -207,7 +207,7 @@ export function SecurityPage() {
               Transparent Data Handling Matrix
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Summary of data categories processed by Bubbly (
+              Summary of data categories processed by Bydrop (
               <code className="rounded bg-card px-1.5 py-0.5 font-mono text-xs text-foreground">
                 {PACKAGE_ID}
               </code>
@@ -258,12 +258,12 @@ export function SecurityPage() {
             </div>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
               If you discover a security vulnerability, authentication flaw, or privacy issue in
-              Bubbly, please report it responsibly before public disclosure. We review all security
+              Bydrop, please report it responsibly before public disclosure. We review all security
               reports promptly and issue fixes immediately.
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
               <a
-                href={`mailto:${SECURITY_EMAIL}?subject=Bubbly%20Security%20Report`}
+                href={`mailto:${SECURITY_EMAIL}?subject=Bydrop%20Security%20Report`}
                 className="btn-base btn-primary px-4! py-2.5! text-xs!"
               >
                 <Mail className="h-4 w-4" /> Report Vulnerability ({SECURITY_EMAIL})

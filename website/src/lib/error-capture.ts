@@ -49,7 +49,7 @@ function isErrorLike(value: unknown): value is Error {
   return value instanceof Error;
 }
 
-const INSTALL_FLAG = Symbol.for("bubbly.errorCapture.installed");
+const INSTALL_FLAG = Symbol.for("bydrop.errorCapture.installed");
 const globalState = globalThis as Record<PropertyKey, unknown>;
 
 if (!globalState[INSTALL_FLAG]) {

@@ -28,13 +28,13 @@ import { sounds } from "@/lib/sound";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Bubbly v4.2.1 — Connect Beyond Messages | Real-Time Chat & Calls" },
+      { title: "Bydrop v5.0.0 — Connect Beyond Messages | Real-Time Chat & Calls" },
       {
         name: "description",
         content:
-          "Bubbly is a full-stack, real-time messaging application with AI voice note transcription, durable cloud settings sync, 20+ flagship chat tools, Agora voice & video calls, Story Studio, and Biometric Vault.",
+          "Bydrop is a full-stack, real-time messaging application with AI voice note transcription, durable cloud settings sync, 20+ flagship chat tools, Agora voice & video calls, Story Studio, and Biometric Vault.",
       },
-      { property: "og:title", content: "Bubbly v4.2.1 — Connect Beyond Messages" },
+      { property: "og:title", content: "Bydrop v5.0.0 — Connect Beyond Messages" },
       {
         property: "og:description",
         content:
@@ -56,10 +56,10 @@ function getTimeGreeting() {
 
 function IndexPage() {
   useReveal();
-  const [greeting, setGreeting] = useState("Welcome to Bubbly");
+  const [greeting, setGreeting] = useState("Welcome to Bydrop");
 
   useEffect(() => {
-    setGreeting(`${getTimeGreeting()} · Welcome to Bubbly`);
+    setGreeting(`${getTimeGreeting()} · Welcome to Bydrop`);
   }, []);
 
   return (
@@ -274,7 +274,7 @@ function IndexPage() {
                 </span>
                 <div>
                   <span className="font-mono text-[10px] uppercase font-bold tracking-widest text-emerald-400">
-                    v4.2.1 Superpowers
+                    v5.0.0 Superpowers
                   </span>
                   <h3 className="font-display text-2xl font-extrabold text-foreground">
                     Voice Transcription, 6-Language Translation & Durable Sync
@@ -368,7 +368,7 @@ function IndexPage() {
               Shipped to share.
             </h2>
             <p className="mt-5 text-muted-foreground text-base leading-relaxed sm:text-lg">
-              Bubbly started as an ambitious full-stack exploration by Arnav Khari to build a
+              Bydrop started as an ambitious full-stack exploration by Arnav Khari to build a
               production-grade messaging platform from scratch — from MongoDB schemas and Socket.IO
               event clusters to Agora RTC integration and Expo mobile builds.
             </p>
@@ -394,7 +394,7 @@ function IndexPage() {
             />
             <img
               src="/welcome.png"
-              alt="Bubbly Welcome Illustration"
+              alt="Bydrop Welcome Illustration"
               className="w-full drop-shadow-2xl rounded-3xl border border-border/60"
             />
           </div>

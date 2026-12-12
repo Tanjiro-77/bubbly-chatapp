@@ -176,7 +176,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             </span>
           </div>
           <h1 className="text-[22px] font-extrabold tracking-tight leading-tight text-white drop-shadow-sm truncate max-w-[200px]">
-            Bubbly Chat
+            Bydrop Chat
           </h1>
         </div>
 

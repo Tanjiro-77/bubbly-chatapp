@@ -1,4 +1,4 @@
-// Web Audio API synthesizer for Bubbly UI micro-interactions
+// Web Audio API synthesizer for Bydrop UI micro-interactions
 // No external audio files needed - 100% lightweight & synthesized
 
 class SoundManager {
@@ -8,7 +8,9 @@ class SoundManager {
 
   constructor() {
     if (typeof window !== "undefined") {
-      this.muted = localStorage.getItem("bubbly-sound-muted") === "true";
+      // Check new key first, fall back to legacy key for backward compatibility
+      this.muted = localStorage.getItem("bydrop-sound-muted") === "true" ||
+                   localStorage.getItem("bubbly-sound-muted") === "true";
     }
   }
 
@@ -35,7 +37,9 @@ class SoundManager {
   public setMuted(muted: boolean) {
     this.muted = muted;
     if (typeof window !== "undefined") {
-      localStorage.setItem("bubbly-sound-muted", muted ? "true" : "false");
+      // Store in new key, remove legacy key for migration
+      localStorage.setItem("bydrop-sound-muted", muted ? "true" : "false");
+      localStorage.removeItem("bubbly-sound-muted");
     }
     this.listeners.forEach((fn) => fn(muted));
   }

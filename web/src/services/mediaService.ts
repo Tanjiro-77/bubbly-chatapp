@@ -24,7 +24,7 @@ export const formatFileSize = (bytes: number): string => {
 export const uploadMediaToCloudinary = async (
   file: File | Blob,
   fileName: string = "upload.bin",
-  folderName: string = "bubbly-web"
+  folderName: string = "bydrop-web"
 ): Promise<ResponseProps> => {
   try {
     const mimeType = file.type || "application/octet-stream";

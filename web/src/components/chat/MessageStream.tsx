@@ -81,7 +81,7 @@ export const MessageStream: React.FC<MessageStreamProps> = ({
   };
 
   return (
-    <div className="relative flex-1 overflow-hidden flex flex-col bg-[#fafaf9] dark:bg-[#121214] bubbly-pattern-bg">
+    <div className="relative flex-1 overflow-hidden flex flex-col bg-[#fafaf9] dark:bg-[#121214] bydrop-pattern-bg">
       {/* Subtle tint overlay allowing wallpaper pattern to show nicely */}
       <div className="absolute inset-0 bg-[#fafaf9]/85 dark:bg-[#121214]/90 pointer-events-none" />
 
@@ -100,7 +100,7 @@ export const MessageStream: React.FC<MessageStreamProps> = ({
               No messages here yet
             </p>
             <p className="text-xs max-w-xs mt-1 text-stone-500 dark:text-zinc-400 font-medium">
-              Send a message, photo, or voice note to begin chatting on Bubbly!
+              Send a message, photo, or voice note to begin chatting on Bydrop!
             </p>
           </div>
         ) : (

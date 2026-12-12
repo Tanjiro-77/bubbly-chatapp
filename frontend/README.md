@@ -1,8 +1,8 @@
-# Bubbly Mobile — Frontend 💛
+# Bydrop Mobile — Frontend 💛
 
-**v4.1.5** · React Native · Expo SDK 57 · TypeScript
+**v5.0.0** · React Native · Expo SDK 57 · TypeScript
 
-The cross-platform Android & iOS mobile client for the Bubbly messaging app. Built with Expo Router (file-based routing), Reanimated 3, Socket.IO, and a two-tier caching architecture for near-instant rendering.
+The cross-platform Android & iOS mobile client for the Bydrop messaging app. Built with Expo Router (file-based routing), Reanimated 3, Socket.IO, and a two-tier caching architecture for near-instant rendering.
 
 ---
 
@@ -37,7 +37,7 @@ eas build --platform ios --profile production
 
 ---
 
-## v4.1.5 Highlights
+## v5.0.0 Highlights
 
 | Area | Change |
 |---|---|

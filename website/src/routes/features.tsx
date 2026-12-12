@@ -14,13 +14,13 @@ import { sounds } from "@/lib/sound";
 export const Route = createFileRoute("/features")({
   head: () => ({
     meta: [
-      { title: `Features Catalog — Bubbly ${APP_VERSION} Messaging App` },
+      { title: `Features Catalog — Bydrop ${APP_VERSION} Messaging App` },
       {
         name: "description",
         content:
-          "Explore all features built into Bubbly v4.2.1: AI voice-note transcription, durable cloud settings sync, two-phase Agora calling with dial ringback audio, Obsidian onboarding, custom call ringtones, Shared Checklists, Reminders, Focus Mode, and Story Studio.",
+          "Explore all features built into Bydrop v5.0.0: AI voice-note transcription, durable cloud settings sync, two-phase Agora calling with dial ringback audio, Obsidian onboarding, custom call ringtones, Shared Checklists, Reminders, Focus Mode, and Story Studio.",
       },
-      { property: "og:title", content: `Features Catalog — Bubbly ${APP_VERSION}` },
+      { property: "og:title", content: `Features Catalog — Bydrop ${APP_VERSION}` },
       {
         property: "og:description",
         content:
@@ -76,7 +76,7 @@ export function FeaturesPage() {
       <PageHero
         eyebrow="Capabilities & Architecture"
         title="Complete Feature Matrix."
-        text={`Everything built and shipped inside Bubbly ${APP_VERSION} — real-time messaging, background calls, Biometric Vault, creative stories, and group collaboration.`}
+        text={`Everything built and shipped inside Bydrop ${APP_VERSION} — real-time messaging, background calls, Biometric Vault, creative stories, and group collaboration.`}
         badge={`${allFeatures.length}+ Shipped Features`}
       />
 
@@ -171,8 +171,8 @@ export function FeaturesPage() {
               <div className="rounded-2xl bg-surface p-3 border border-border/60 text-xs">
                 <p className="font-semibold text-foreground">
                   {translated
-                    ? "¡Hola! ¿Probaste la transcripción de voz en Bubbly v4.2.1?"
-                    : "Hello! Have you tried voice transcription in Bubbly v4.2.1?"}
+                    ? "¡Hola! ¿Probaste la transcripción de voz en Bydrop v5.0.0?"
+                    : "Hello! Have you tried voice transcription in Bydrop v5.0.0?"}
                 </p>
                 <p className="mt-1 text-[10px] text-muted-foreground">Tap switch above to test</p>
               </div>

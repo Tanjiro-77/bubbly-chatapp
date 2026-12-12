@@ -72,7 +72,7 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full flex flex-col justify-between bg-[#1c1917] bubbly-pattern-bg text-white overflow-y-auto select-none">
+    <div className="relative min-h-screen w-full flex flex-col justify-between bg-[#1c1917] bydrop-pattern-bg text-white overflow-y-auto select-none">
       {/* Dark tint overlay over bg pattern matching ScreenWrapper */}
       <div className="fixed inset-0 bg-[#1c1917]/75 backdrop-blur-[2px] pointer-events-none" />
 
@@ -83,12 +83,12 @@ export const AuthView: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shadow-sm shadow-amber-500/80 animate-pulse" />
             <span className="font-black text-xl tracking-wider text-white">
-              BUBBLY
+              BYDROP
             </span>
           </div>
 
           <div className="px-2.5 py-1 rounded-full bg-amber-500 text-stone-950 font-black text-[10px] tracking-wider uppercase shadow-md shadow-amber-500/30">
-            RELEASE V3.2
+            RELEASE V5.0
           </div>
         </div>
 
@@ -98,7 +98,7 @@ export const AuthView: React.FC = () => {
             <div className="relative w-64 h-64 sm:w-72 sm:h-72 mb-6">
               <img
                 src="/welcome.png"
-                alt="Bubbly Welcome"
+                alt="Bydrop Welcome"
                 className="w-full h-full object-contain drop-shadow-2xl hover:scale-105 transition duration-300"
               />
             </div>
@@ -150,7 +150,7 @@ export const AuthView: React.FC = () => {
                 onClick={() => setMode("register")}
                 className="w-full py-3.5 px-6 rounded-2xl bg-stone-100 hover:bg-stone-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-stone-800 dark:text-zinc-200 font-bold text-sm transition transform active:scale-[0.98]"
               >
-                Create New Bubbly Account
+                Create New Bydrop Account
               </button>
             </div>
           ) : (

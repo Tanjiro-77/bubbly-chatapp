@@ -4,7 +4,7 @@ import { API_URL } from "../constants";
 let socket: Socket | null = null;
 
 export function connectSocket(): Promise<Socket> {
-  const token = localStorage.getItem("bubbly_token");
+  const token = localStorage.getItem("bydrop_token") || localStorage.getItem("bubbly_token");
   if (!token) {
     return Promise.reject(new Error("No token found. User must login first"));
   }
@@ -24,7 +24,7 @@ export function connectSocket(): Promise<Socket> {
     });
 
     socket.on("connect", () => {
-      console.log("[Bubbly Web] Socket connected:", socket?.id);
+      console.log("[Bydrop Web] Socket connected:", socket?.id);
       // Immediately request all core data upon connection!
       socket?.emit("getConversations", null);
       socket?.emit("getContacts", null);
@@ -32,11 +32,11 @@ export function connectSocket(): Promise<Socket> {
     });
 
     socket.on("disconnect", (reason) => {
-      console.log("[Bubbly Web] Socket disconnected:", reason);
+      console.log("[Bydrop Web] Socket disconnected:", reason);
     });
 
     socket.on("connect_error", (err) => {
-      console.warn("[Bubbly Web] Socket connection error:", err.message);
+      console.warn("[Bydrop Web] Socket connection error:", err.message);
     });
   }
 

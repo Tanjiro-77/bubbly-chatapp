@@ -18,7 +18,7 @@ import {
   onCallSignal,
 } from "../socket/socketEvents";
 import { soundManager } from "../hooks/useSoundEffects";
-import { bubblyAlert } from "../components/common/BubblyDialog";
+import { bydropAlert } from "../components/common/BydropDialog";
 
 interface CallContextType {
   incomingCall: IncomingCallProps | null;
@@ -115,7 +115,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           emitCallConnected(data.callId);
         } catch (err) {
           console.error("Failed to initialize outgoing WebRTC:", err);
-          bubblyAlert("Media Access Required", "Could not access microphone/camera for call.", {
+          bydropAlert("Media Access Required", "Could not access microphone/camera for call.", {
             variant: "danger",
           });
           emitCallEnd(data.callId);
@@ -137,7 +137,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const handleFailed = (data: any) => {
-      bubblyAlert("Call Failed", data?.msg || "Call failed", { variant: "danger" });
+      bydropAlert("Call Failed", data?.msg || "Call failed", { variant: "danger" });
       cleanupCallState();
     };
 
@@ -335,7 +335,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       emitCallAccept(call.callId);
     } catch (err) {
       console.error("Failed to acquire media for incoming call:", err);
-      bubblyAlert("Permission Required", "Microphone/camera access is required to answer the call.", {
+      bydropAlert("Permission Required", "Microphone/camera access is required to answer the call.", {
         variant: "danger",
       });
       emitCallReject(call.callId);

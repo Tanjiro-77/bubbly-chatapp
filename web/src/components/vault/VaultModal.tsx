@@ -12,7 +12,7 @@ interface VaultModalProps {
   onSelectConversation: (conv: ConversationProps) => void;
 }
 
-const PIN_STORAGE_KEY = "bubbly_vault_pin";
+const PIN_STORAGE_KEY = "bydrop_vault_pin";
 
 export const VaultModal: React.FC<VaultModalProps> = ({
   conversations,

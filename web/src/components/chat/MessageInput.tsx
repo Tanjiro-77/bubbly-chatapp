@@ -15,7 +15,7 @@ import {
 import { useAudioRecorder } from "../../hooks/useAudioRecorder";
 import { uploadMediaToCloudinary } from "../../services/mediaService";
 import { MessageProps } from "../../types";
-import { bubblyAlert } from "../common/BubblyDialog";
+import { bydropAlert } from "../common/BydropDialog";
 
 interface MessageInputProps {
   conversationId: string;
@@ -223,10 +223,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           setIsViewOnce(false);
           if (replyingTo) onCancelReply();
         } else {
-          bubblyAlert("Upload Failed", "File upload failed. Please try again.", { variant: "danger" });
+          bydropAlert("Upload Failed", "File upload failed. Please try again.", { variant: "danger" });
         }
       } catch (e) {
-        bubblyAlert("Upload Error", "An error occurred while uploading the file.", { variant: "danger" });
+        bydropAlert("Upload Error", "An error occurred while uploading the file.", { variant: "danger" });
       } finally {
         setIsUploading(false);
       }
@@ -277,10 +277,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         });
         if (replyingTo) onCancelReply();
       } else {
-        bubblyAlert("Upload Failed", "Failed to upload voice recording.", { variant: "danger" });
+        bydropAlert("Upload Failed", "Failed to upload voice recording.", { variant: "danger" });
       }
     } catch {
-      bubblyAlert("Voice Message Error", "Error sending voice message.", { variant: "danger" });
+      bydropAlert("Voice Message Error", "Error sending voice message.", { variant: "danger" });
     } finally {
       setIsUploading(false);
     }

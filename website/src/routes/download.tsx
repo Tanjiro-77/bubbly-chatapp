@@ -30,15 +30,15 @@ import { sounds } from "@/lib/sound";
 export const Route = createFileRoute("/download")({
   head: () => ({
     meta: [
-      { title: `Download Bubbly ${APP_VERSION} APK for Android` },
+      { title: `Download Bydrop ${APP_VERSION} APK for Android` },
       {
         name: "description",
-        content: `Get the official Bubbly ${APP_VERSION} APK for Android. Fast, direct download with verified checksums, QR code for mobile scanning, and step-by-step install instructions.`,
+        content: `Get the official Bydrop ${APP_VERSION} APK for Android. Fast, direct download with verified checksums, QR code for mobile scanning, and step-by-step install instructions.`,
       },
-      { property: "og:title", content: `Download Bubbly ${APP_VERSION} APK` },
+      { property: "og:title", content: `Download Bydrop ${APP_VERSION} APK` },
       {
         property: "og:description",
-        content: `Direct Android APK download for Bubbly ${APP_VERSION}. Zero ads, full real-time messaging and Agora calling.`,
+        content: `Direct Android APK download for Bydrop ${APP_VERSION}. Zero ads, full real-time messaging and Agora calling.`,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -47,7 +47,7 @@ export const Route = createFileRoute("/download")({
   component: DownloadPage,
 });
 
-const OFFICIAL_SHA256 = "bubbly-v4.2.1-sha256-verified-release-build-apk";
+const OFFICIAL_SHA256 = "bydrop-v5.0.0-sha256-verified-release-build-apk";
 
 export function DownloadPage() {
   useReveal();
@@ -129,7 +129,7 @@ export function DownloadPage() {
     <>
       <PageHero
         eyebrow="Direct & Store Distribution"
-        title="Get Bubbly on your device."
+        title="Get Bydrop on your device."
         text={`Download the official ${APP_VERSION} production release with X25519 End-to-End Encryption. Verified build with zero trackers, ads, or third-party bloat.`}
         badge={`${APP_VERSION} · E2EE Ready`}
       />
@@ -151,13 +151,13 @@ export function DownloadPage() {
               />
               <img
                 src="/icon-foreground.png"
-                alt="Bubbly"
+                alt="Bydrop"
                 className="relative h-24 w-24 rounded-3xl object-contain drop-shadow-xl"
               />
             </div>
 
             <h2 className="font-display text-3xl font-extrabold sm:text-4xl text-foreground">
-              Bubbly for Android
+              Bydrop for Android
             </h2>
 
             <p className="mt-2 text-sm text-muted-foreground">
@@ -427,14 +427,14 @@ export function DownloadPage() {
                 iOS & Apple Device Testing
               </h3>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                Because iOS does not allow direct sideloading of .apk files like Android, Bubbly
+                Because iOS does not allow direct sideloading of .apk files like Android, Bydrop
                 supports iOS via Expo Go and EAS development profiles.
               </p>
               <div className="mt-6 space-y-3 font-mono text-xs bg-zinc-950 text-zinc-300 p-4 rounded-2xl">
                 <p># Clone the repository</p>
                 <p className="text-amber-400">git clone {GITHUB_URL}.git</p>
                 <p className="mt-2"># Install dependencies & run on iOS</p>
-                <p className="text-amber-400">cd bubbly-chatapp/frontend</p>
+                <p className="text-amber-400">cd bydrop/frontend</p>
                 <p className="text-amber-400">npm install</p>
                 <p className="text-amber-400">npx expo start --ios</p>
               </div>

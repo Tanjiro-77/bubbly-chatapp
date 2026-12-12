@@ -24,12 +24,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const savedToken = localStorage.getItem("bubbly_token");
+    // Check new key first, fall back to legacy for backward compatibility
+    let savedToken = localStorage.getItem("bydrop_token") || localStorage.getItem("bubbly_token");
     if (savedToken) {
       try {
         const decoded = jwtDecode<DecodedTokenProps>(savedToken);
         if (decoded.exp && decoded.exp * 1000 < Date.now()) {
           console.warn("Token expired");
+          localStorage.removeItem("bydrop_token");
           localStorage.removeItem("bubbly_token");
           setIsLoading(false);
           return;
@@ -39,6 +41,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         connectSocket().catch(console.error);
       } catch (e) {
         console.error("Invalid stored token:", e);
+        localStorage.removeItem("bydrop_token");
         localStorage.removeItem("bubbly_token");
       }
     }
@@ -51,7 +54,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res?.success && res?.data?.token) {
         try {
           const decoded = jwtDecode<DecodedTokenProps>(res.data.token);
-          localStorage.setItem("bubbly_token", res.data.token);
+          localStorage.setItem("bydrop_token", res.data.token);
+          localStorage.removeItem("bubbly_token");
           setToken(res.data.token);
           setUser(decoded.user);
         } catch (err) {
@@ -66,7 +70,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   const completeSession = async (resToken: string) => {
-    localStorage.setItem("bubbly_token", resToken);
+    localStorage.setItem("bydrop_token", resToken);
+    localStorage.removeItem("bubbly_token");
     const decoded = jwtDecode<DecodedTokenProps>(resToken);
     const socketPromise = connectSocket().catch((err) => console.warn("Socket connection deferred:", err));
     setToken(resToken);

@@ -52,10 +52,10 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
   >([
     {
       id: "1",
-      text: "Hey! Did you test Bubbly v4.2.1 yet?",
+      text: "Hey! Did you test Bydrop v5.0.0 yet?",
       sender: "them",
       time: "10:42 AM",
-      translated: "¡Hola! ¿Ya probaste Bubbly v4.2.1?",
+      translated: "¡Hola! ¿Ya probaste Bydrop v5.0.0?",
     },
     {
       id: "2",
@@ -84,7 +84,7 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
   // ── Story State ──
   const [selectedPreset, setSelectedPreset] = useState(0);
   const [storyText, setStoryText] = useState(
-    "Just shipped Bubbly v4.2.1! Real voice transcribe ✨",
+    "Just shipped Bydrop v5.0.0! Real voice transcribe ✨",
   );
   const [storyProgress, setStoryProgress] = useState(35);
   const [isPaused, setIsPaused] = useState(false);
@@ -263,7 +263,7 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
                   </div>
                   <p className="truncate text-[10px] text-zinc-300">
                     {pushBanner === "call"
-                      ? "Arnav is calling you on Bubbly..."
+                      ? "Arnav is calling you on Bydrop..."
                       : "📷 Sent a photo · Tap to open chat"}
                   </p>
                   {pushBanner === "call" && (
@@ -322,7 +322,7 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-bold leading-tight">Arnav Khari</p>
                   <p className="text-[10px] text-emerald-500 font-medium">
-                    online · 🎧 Listening · v4.2.1
+                    online · 🎧 Listening · v5.0.0
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -369,7 +369,7 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
                 {/* Pinned Announcement Banner */}
                 <div className="rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-[11px] flex items-center justify-between">
                   <span className="font-semibold text-primary truncate">
-                    📌 v4.2.1 shipped with voice transcription & cloud settings sync!
+                    📌 v5.0.0 shipped with voice transcription & cloud settings sync!
                   </span>
                   <span className="text-[9px] text-muted-foreground shrink-0 ml-1">Today</span>
                 </div>
@@ -466,7 +466,7 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
                 <div className="pop-in rounded-2xl border border-border bg-surface p-2.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-foreground">
                     <BarChart3 className="h-3 w-3 text-primary" />
-                    <span>Poll: Loving the v4.2.1 Obsidian UI?</span>
+                    <span>Poll: Loving the v5.0.0 Obsidian UI?</span>
                   </div>
                   <div className="mt-2 space-y-1.5 text-[10px]">
                     <button
@@ -734,7 +734,7 @@ export function PhoneSimulator({ initialTab = "chat" }: { initialTab?: Simulator
               <div className="relative flex-1 overflow-hidden">
                 <img
                   src={`/screenshots/${activeScreenshot + 1}.png`}
-                  alt="Bubbly Real Screen"
+                  alt="Bydrop Real Screen"
                   className="h-full w-full object-cover"
                 />
               </div>

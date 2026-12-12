@@ -26,12 +26,12 @@ import { sounds } from "@/lib/sound";
 export const Route = createFileRoute("/about")({
   head: () => ({
     meta: [
-      { title: `The Story Behind Bubbly — Built by ${DEVELOPER_NAME}` },
+      { title: `The Story Behind Bydrop — Built by ${DEVELOPER_NAME}` },
       {
         name: "description",
-        content: `Discover how Bubbly was conceived and engineered by ${DEVELOPER_NAME}: a self-built full-stack messaging application combining Socket.IO, Agora calling, and React Native.`,
+        content: `Discover how Bydrop was conceived and engineered by ${DEVELOPER_NAME}: a self-built full-stack messaging application combining Socket.IO, Agora calling, and React Native.`,
       },
-      { property: "og:title", content: "The Story Behind Bubbly" },
+      { property: "og:title", content: "The Story Behind Bydrop" },
       {
         property: "og:description",
         content: `A full-stack journey from first socket message to production Android APK release.`,
@@ -62,21 +62,21 @@ export function AboutPage() {
     {
       chapter: "02",
       title: "Agora RTC Calling Integration",
-      text: "Voice and video calls present real challenges: token generation, permission handshakes, animated vibration timers, and audio device cleanup. Integrating Agora with Express token endpoints gave Bubbly high-definition call reliability.",
+      text: "Voice and video calls present real challenges: token generation, permission handshakes, animated vibration timers, and audio device cleanup. Integrating Agora with Express token endpoints gave Bydrop high-definition call reliability.",
       emoji: "📞",
       tag: "Real-Time RTC",
     },
     {
       chapter: "03",
       title: "Story Studio & Visual Identity",
-      text: "Messaging is also about social expression. Story Studio was built with 7 bespoke color gradient presets, Instagram-style segmented progress timers, emoji reactions, and photo captioning — styled with our warm Honey Amber aesthetic.",
+      text: "Messaging is also about social expression. Story Studio was built with 7 bespoke color gradient presets, Instagram-style segmented progress timers, emoji reactions, and photo captioning.",
       emoji: "🎨",
       tag: "Creative Canvas",
     },
     {
       chapter: "04",
-      title: "v4.2.1: Voice Transcription, Durable Sync & Obsidian Craft",
-      text: "Bubbly v4.2.1 brings real Gemini/Whisper voice-note transcription, full device + cloud settings synchronization, rebuilt two-phase Agora calling with ringback audio & reconnect grace, redesigned Obsidian splash and interactive How-to-Use studio, and app-wide crash hardening.",
+      title: "v5.0.0: Voice Transcription, Durable Sync & Obsidian Craft",
+      text: "Bydrop v5.0 brings real Gemini/Whisper voice-note transcription, full device + cloud settings synchronization, rebuilt two-phase Agora calling with ringback audio & reconnect grace, redesigned Obsidian splash and interactive How-to-Use studio, and app-wide crash hardening.",
       emoji: "🚀",
       tag: "Core Release",
     },
@@ -97,9 +97,9 @@ export function AboutPage() {
   ];
 
   const generateFeedbackLink = () => {
-    const subject = encodeURIComponent(`Bubbly Feedback: [${feedbackCategory}]`);
+    const subject = encodeURIComponent(`Bydrop Feedback: [${feedbackCategory}]`);
     const body = encodeURIComponent(
-      `Hi Arnav,\n\nHere is my feedback on Bubbly:\n\nCategory: ${feedbackCategory}\nDevice: ${deviceModel}\n\nDetails:\n${feedbackText || "[Type your details here]"}\n\nThanks!`,
+      `Hi Arnav,\n\nHere is my feedback on Bydrop:\n\nCategory: ${feedbackCategory}\nDevice: ${deviceModel}\n\nDetails:\n${feedbackText || "[Type your details here]"}\n\nThanks!`,
     );
     return `mailto:arnavkhari.77@gmail.com?subject=${subject}&body=${body}`;
   };
@@ -108,7 +108,7 @@ export function AboutPage() {
     <>
       <PageHero
         eyebrow="Mission & Story"
-        title="Why Bubbly was built."
+        title="Why Bydrop was built."
         text="A transparent, self-built real-world engineering project created to understand modern messaging, real-time protocols, and mobile UX end-to-end."
         badge={`Created by ${DEVELOPER_NAME}`}
       />
@@ -129,7 +129,7 @@ export function AboutPage() {
                 <div className="relative aspect-4/5 overflow-hidden rounded-3xl bg-surface">
                   <img
                     src="/developer-photo.png"
-                    alt={`${DEVELOPER_NAME} — Creator of Bubbly`}
+                    alt={`${DEVELOPER_NAME} — Creator of Bydrop`}
                     className="h-full w-full object-cover object-top transition-transform duration-700 hover:scale-103"
                   />
                   {/* Subtle bottom gradient scrim for legibility */}
@@ -166,7 +166,7 @@ export function AboutPage() {
 
               <p className="text-base text-muted-foreground leading-relaxed sm:text-lg">
                 Most messaging apps are walled gardens with closed architectures, tracking scripts,
-                and invasive ads. Bubbly was born out of a desire to prove that a modern,
+                and invasive ads. Bydrop was born out of a desire to prove that a modern,
                 feature-rich chatting experience — with real-time sockets, HD calls, and dynamic
                 stories — could be built completely cleanly and transparently.
               </p>
@@ -213,7 +213,7 @@ export function AboutPage() {
               <Sparkles className="h-3.5 w-3.5 text-primary" /> Progression
             </span>
             <h2 className="font-display text-3xl font-extrabold sm:text-5xl">
-              From First Socket to v4.2.1 Release.
+              From First Socket to v5.0.0 Release.
             </h2>
           </div>
 
@@ -254,7 +254,7 @@ export function AboutPage() {
                 Share your ideas or report a bug.
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Your feedback directly influences upcoming Bubbly releases.
+                Your feedback directly influences upcoming Bydrop releases.
               </p>
             </div>
 

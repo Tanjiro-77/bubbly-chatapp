@@ -13,16 +13,16 @@ import { sounds } from "@/lib/sound";
 export const Route = createFileRoute("/faq")({
   head: () => ({
     meta: [
-      { title: `Frequently Asked Questions — Bubbly ${APP_VERSION}` },
+      { title: `Frequently Asked Questions — Bydrop ${APP_VERSION}` },
       {
         name: "description",
         content:
-          "Answers to common questions about installing the Bubbly APK, Agora voice/video calls, Story Studio, privacy, and permissions.",
+          "Answers to common questions about installing the Bydrop APK, Agora voice/video calls, Story Studio, privacy, and permissions.",
       },
-      { property: "og:title", content: "Bubbly FAQ — All Questions Answered" },
+      { property: "og:title", content: "Bydrop FAQ — All Questions Answered" },
       {
         property: "og:description",
-        content: "Common questions about installing and using Bubbly v4.2.1.",
+        content: "Common questions about installing and using Bydrop v5.0.0.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -34,19 +34,19 @@ export const Route = createFileRoute("/faq")({
 const faqs = [
   {
     q: "Are my messages, media, and calls end-to-end encrypted?",
-    a: "Yes! Bubbly uses X25519 + XSalsa20-Poly1305 end-to-end encryption for messages, voice notes, and shared media, plus per-call AES-128-GCM2 media encryption for Agora voice and video calls. Private keys stay on your device, and you can verify 60-digit Safety Numbers in any contact's profile.",
+    a: "Yes! Bydrop uses X25519 + XSalsa20-Poly1305 end-to-end encryption for messages, voice notes, and shared media, plus per-call AES-128-GCM2 media encryption for Agora voice and video calls. Private keys stay on your device, and you can verify 60-digit Safety Numbers in any contact's profile.",
     category: "Privacy & Security",
     emoji: "🔒",
   },
   {
-    q: "Is Bubbly completely free to use?",
-    a: "Yes, 100% free! Bubbly is an open-source, full-stack messaging application built by Arnav Khari. There are zero subscriptions, paywalls, or in-app purchases.",
+    q: "Is Bydrop completely free to use?",
+    a: "Yes, 100% free! Bydrop is an open-source, full-stack messaging application built by Arnav Khari. There are zero subscriptions, paywalls, or in-app purchases.",
     category: "General",
     emoji: "💸",
   },
   {
-    q: "Why is Bubbly distributed as an APK rather than through Google Play?",
-    a: "Direct APK distribution alongside PhonePe Indus Appstore allows rapid v4.2.1 release iteration and gives users direct access to the newest features without gatekeeping.",
+    q: "Why is Bydrop distributed as an APK rather than through Google Play?",
+    a: "Direct APK distribution alongside PhonePe Indus Appstore allows rapid v5.0.0 release iteration and gives users direct access to the newest features without gatekeeping.",
     category: "Installation",
     emoji: "📦",
   },
@@ -57,8 +57,8 @@ const faqs = [
     emoji: "⚠️",
   },
   {
-    q: "How does Agora power Voice and Video calling in Bubbly?",
-    a: "Bubbly integrates the Agora RTC SDK. When you initiate a call, our Express backend generates a dynamic, secure RTC channel token. Agora then delivers low-latency, peer-to-peer audio and video streams.",
+    q: "How does Agora power Voice and Video calling in Bydrop?",
+    a: "Bydrop integrates the Agora RTC SDK. When you initiate a call, our Express backend generates a dynamic, secure RTC channel token. Agora then delivers low-latency, peer-to-peer audio and video streams.",
     category: "Calls & Voice",
     emoji: "📞",
   },
@@ -75,7 +75,7 @@ const faqs = [
     emoji: "🌐",
   },
   {
-    q: "What permissions does Bubbly request and why?",
+    q: "What permissions does Bydrop request and why?",
     a: "Camera (for video calling and story photos), Microphone (for voice notes and calls), Storage/Photos (for sending attachments), and Notifications (for message alerts). You can deny optional permissions and still use core messaging.",
     category: "Privacy & Security",
     emoji: "🔐",
@@ -87,25 +87,25 @@ const faqs = [
     emoji: "💻",
   },
   {
-    q: "Does Bubbly work on iPhones (iOS)?",
-    a: "Bubbly is built with React Native and Expo, meaning the codebase is cross-platform. While direct .apk sideloading is specific to Android, developers can run Bubbly on iOS using Expo Go or by generating an iOS development profile with EAS.",
+    q: "Does Bydrop work on iPhones (iOS)?",
+    a: "Bydrop is built with React Native and Expo, meaning the codebase is cross-platform. While direct .apk sideloading is specific to Android, developers can run Bydrop on iOS using Expo Go or by generating an iOS development profile with EAS.",
     category: "General",
     emoji: "🍎",
   },
   {
-    q: "Can I receive calls and messages when Bubbly is closed?",
-    a: "Yes! v4.2.1 supports time-sensitive high-priority push notifications for new messages and incoming voice/video calls with Accept & Decline lock-screen actions even when Bubbly is closed or the screen is off — complete with two-phase call audio focus handoff, custom alert chimes, and 4 selectable incoming call ringtones persisted locally & in the cloud.",
+    q: "Can I receive calls and messages when Bydrop is closed?",
+    a: "Yes! v5.0.0 supports time-sensitive high-priority push notifications for new messages and incoming voice/video calls with Accept & Decline lock-screen actions even when Bydrop is closed or the screen is off — complete with two-phase call audio focus handoff, custom alert chimes, and 4 selectable incoming call ringtones persisted locally & in the cloud.",
     category: "Calls & Voice",
     emoji: "🔔",
   },
   {
-    q: "Why does Bubbly require both an email address and a phone number?",
-    a: "Bubbly's contact sync discovers friends strictly by phone number rather than email. Requiring both your phone number and verified email during signup (or after Google Sign-In) guarantees every friend can find and message you cleanly while keeping account login and recovery secure.",
+    q: "Why does Bydrop require both an email address and a phone number?",
+    a: "Bydrop's contact sync discovers friends strictly by phone number rather than email. Requiring both your phone number and verified email during signup (or after Google Sign-In) guarantees every friend can find and message you cleanly while keeping account login and recovery secure.",
     category: "Privacy & Security",
     emoji: "📱",
   },
   {
-    q: "Where can I read Bubbly's Privacy Policy and Security disclosure?",
+    q: "Where can I read Bydrop's Privacy Policy and Security disclosure?",
     a: "You can inspect our full Privacy Policy (/privacy-policy) and Security & Data Safety disclosure (/security), including exact Android permissions, encryption details, and PhonePe Indus Appstore compliance information.",
     category: "Privacy & Security",
     emoji: "🛡️",
@@ -147,7 +147,7 @@ export function FaqPage() {
       <PageHero
         eyebrow="Help & Knowledge Base"
         title="Frequently Asked Questions."
-        text="Everything you need to know about installing, using, and understanding Bubbly."
+        text="Everything you need to know about installing, using, and understanding Bydrop."
         badge={`${APP_VERSION} FAQ`}
       />
 
